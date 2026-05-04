@@ -19,6 +19,9 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.value).toBe(
       "互角",
     );
+    expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.detail).toContain(
+      "王手候補だけでは速度優勢と断定しません",
+    );
   });
 
   it("detects material advantage for the side to move", () => {

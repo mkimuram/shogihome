@@ -78,6 +78,19 @@ type ActivityInfo = {
   rookLine?: string;
   bishopLine?: string;
 };
+type SpeedInfo = {
+  ownChecked: boolean;
+  opponentChecked: boolean;
+  ownCheckCandidates: number;
+  opponentCheckCandidates: number;
+  ownMateInOneCandidates: number;
+  opponentMateInOneCandidates: number;
+  ownEscapeCount: number;
+  opponentEscapeCount: number;
+  ownKingPressure: number;
+  opponentKingPressure: number;
+  forcingCheckCandidates: number;
+};
 
 const pieceValues: Record<PieceType, number> = {
   [PieceType.PAWN]: 90,
@@ -228,10 +241,11 @@ export class ThinkingGuideAnalyzer {
   }
 
   private analyzeSpeed(position: ImmutablePosition, color: Color, opponent: Color): FactorAnalysis {
-    const score = this.speedScore(position, color, opponent);
+    const info = this.speedInfo(position, color, opponent);
+    const score = this.speedScore(info);
     return {
       score,
-      evidence: this.buildEvidence(this.speedEvidence(position, color, opponent)),
+      evidence: this.buildEvidence(this.speedEvidence(info)),
     };
   }
 
@@ -402,12 +416,7 @@ export class ThinkingGuideAnalyzer {
   }
 
   private countLegalMovesFrom(position: ImmutablePosition, color: Color, from: Square): number {
-    let workingPosition = position;
-    if (position.color !== color) {
-      const copy = position.clone();
-      copy.setColor(color);
-      workingPosition = copy;
-    }
+    const workingPosition = this.positionWithColor(position, color);
     const piece = workingPosition.board.at(from);
     if (piece?.color !== color) {
       return 0;
@@ -484,32 +493,26 @@ export class ThinkingGuideAnalyzer {
     };
   }
 
-  private speedScore(position: ImmutablePosition, color: Color, opponent: Color): number {
-    if (position.board.isChecked(color)) {
+  private speedScore(info: SpeedInfo): number {
+    if (info.ownChecked) {
       return -450;
     }
-    if (position.board.isChecked(opponent)) {
+    if (info.opponentChecked) {
       return 450;
     }
-    const opponentKing = position.board.findKing(opponent);
-    if (!opponentKing) {
-      return 0;
+    if (info.opponentMateInOneCandidates !== 0) {
+      return -650;
     }
-    const attackFocus = this.neighborsIncludingSelf(opponentKing).filter((square) =>
-      position.board.hasPower(square, color),
-    ).length;
-    const defenseFocus = this.neighborsIncludingSelf(opponentKing).filter((square) =>
-      position.board.hasPower(square, opponent),
-    ).length;
-    const checkCandidates =
-      this.countLegalCheckCandidates(position, color) -
-      this.countLegalCheckCandidates(position, opponent);
-    const mateInOneCandidates =
-      this.countMateInOneCandidates(position, color) -
-      this.countMateInOneCandidates(position, opponent);
-    return (
-      attackFocus * 18 - defenseFocus * 8 + checkCandidates * 35 + mateInOneCandidates * 500 + 15
-    );
+    if (info.ownMateInOneCandidates !== 0) {
+      return 650;
+    }
+    const attackPressure = info.opponentKingPressure * 12 - info.ownKingPressure * 14;
+    const escapePressure =
+      (Math.max(0, 2 - info.opponentEscapeCount) - Math.max(0, 2 - info.ownEscapeCount)) * 35;
+    const forcingChecks = info.forcingCheckCandidates * 25;
+    const checkCandidateDiff =
+      Math.max(-3, Math.min(3, info.ownCheckCandidates - info.opponentCheckCandidates)) * 12;
+    return attackPressure + escapePressure + forcingChecks + checkCandidateDiff;
   }
 
   private safetyEvidence(own: CastleInfo, enemy: CastleInfo): string[] {
@@ -565,43 +568,71 @@ export class ThinkingGuideAnalyzer {
     return evidence;
   }
 
-  private speedEvidence(position: ImmutablePosition, color: Color, opponent: Color): string[] {
-    const ownCheckCandidates = this.countLegalCheckCandidates(position, color);
-    const opponentCheckCandidates = this.countLegalCheckCandidates(position, opponent);
-    const ownMateInOneCandidates = this.countMateInOneCandidates(position, color);
-    const opponentMateInOneCandidates = this.countMateInOneCandidates(position, opponent);
-    const ownEscapeCount = this.countKingEscapes(position, color);
-    const opponentEscapeCount = this.countKingEscapes(position, opponent);
+  private speedEvidence(info: SpeedInfo): string[] {
     const evidence: string[] = [];
-    if (position.board.isChecked(color)) {
+    if (info.ownChecked) {
       evidence.push("自玉に王手がかかっているため、まず王手を解消する必要があります。");
-    } else if (position.board.isChecked(opponent)) {
+    } else if (info.opponentChecked) {
       evidence.push("相手玉に王手がかかっており、攻めを継続できる可能性があります。");
     }
-    if (ownMateInOneCandidates !== 0) {
-      evidence.push(`相手玉への一手詰み候補が${ownMateInOneCandidates}手あります。`);
+    if (info.ownMateInOneCandidates !== 0) {
+      evidence.push(`相手玉への一手詰み候補が${info.ownMateInOneCandidates}手あります。`);
     }
-    if (opponentMateInOneCandidates !== 0) {
+    if (info.opponentMateInOneCandidates !== 0) {
       evidence.push(
-        `自玉に一手詰み候補が${opponentMateInOneCandidates}手あるため、受けが最優先です。`,
+        `自玉に一手詰み候補が${info.opponentMateInOneCandidates}手あるため、受けが最優先です。`,
       );
     }
     evidence.push(
-      `手番側の王手候補は${ownCheckCandidates}手、相手側の王手候補は${opponentCheckCandidates}手です。`,
+      `手番側の王手候補は${info.ownCheckCandidates}手、相手側の王手候補は${info.opponentCheckCandidates}手です。`,
     );
-    if (opponentCheckCandidates >= 2 && ownEscapeCount <= 1) {
+    evidence.push(
+      `自玉の逃げ道は${info.ownEscapeCount}か所、相手玉の逃げ道は${info.opponentEscapeCount}か所です。`,
+    );
+    if (info.forcingCheckCandidates !== 0) {
+      evidence.push(
+        `相手の応手が少ない王手候補は${info.forcingCheckCandidates}手あり、攻めを継続できる可能性があります。`,
+      );
+    }
+    if (info.ownMateInOneCandidates === 0 && info.opponentMateInOneCandidates === 0) {
+      evidence.push("詰み探索結果は未接続なので、王手候補だけでは速度優勢と断定しません。");
+    }
+    if (info.opponentCheckCandidates >= 2 && info.ownEscapeCount <= 1) {
       evidence.push("自玉は王手候補が多く逃げ道も少ないため、受けを確認したい形です。");
     } else if (
-      opponentCheckCandidates === 0 &&
-      ownEscapeCount >= 2 &&
-      this.kingPressure(position, color) <= 1
+      info.opponentCheckCandidates === 0 &&
+      info.ownEscapeCount >= 2 &&
+      info.ownKingPressure <= 1
     ) {
       evidence.push("短い確認では自玉はかなり安全で、相手玉への詰めろ作りを考えやすい形です。");
     }
-    if (ownCheckCandidates >= 2 && opponentEscapeCount <= 1) {
+    if (info.ownCheckCandidates >= 2 && info.opponentEscapeCount <= 1) {
       evidence.push("相手玉は逃げ道が少なく、王手や詰めろ候補を探す価値があります。");
     }
+    if (
+      info.ownCheckCandidates !== 0 &&
+      info.forcingCheckCandidates === 0 &&
+      info.opponentEscapeCount >= 2
+    ) {
+      evidence.push("王手候補はありますが相手玉に逃げ道があり、攻めが切れる可能性も確認します。");
+    }
     return evidence;
+  }
+
+  private speedInfo(position: ImmutablePosition, color: Color, opponent: Color): SpeedInfo {
+    return {
+      ownChecked: position.board.isChecked(color),
+      opponentChecked: position.board.isChecked(opponent),
+      ownCheckCandidates: this.countLegalCheckCandidates(position, color),
+      opponentCheckCandidates: this.countLegalCheckCandidates(position, opponent),
+      ownMateInOneCandidates: this.countMateInOneCandidates(position, color),
+      opponentMateInOneCandidates: this.countMateInOneCandidates(position, opponent),
+      ownEscapeCount: this.countKingEscapes(position, color),
+      opponentEscapeCount: this.countKingEscapes(position, opponent),
+      ownKingPressure: this.kingPressure(position, color),
+      opponentKingPressure: this.kingPressure(position, opponent),
+      forcingCheckCandidates: this.countForcingCheckCandidates(position, color),
+    };
   }
 
   private kingPressure(position: ImmutablePosition, color: Color): number {
@@ -793,23 +824,22 @@ export class ThinkingGuideAnalyzer {
     pieceType: PieceType,
     to: Square,
   ): boolean {
-    let workingPosition = position;
-    if (position.color !== color) {
-      const copy = position.clone();
-      copy.setColor(color);
-      workingPosition = copy;
-    }
+    const workingPosition = this.positionWithColor(position, color);
     const move = workingPosition.createMove(pieceType, to);
     return move !== null && workingPosition.isValidMove(move);
   }
 
-  private countKingEscapes(position: ImmutablePosition, color: Color): number {
-    let workingPosition = position;
-    if (position.color !== color) {
-      const copy = position.clone();
-      copy.setColor(color);
-      workingPosition = copy;
+  private positionWithColor(position: ImmutablePosition, color: Color): ImmutablePosition {
+    if (position.color === color) {
+      return position;
     }
+    const copy = position.clone();
+    copy.setColor(color);
+    return copy;
+  }
+
+  private countKingEscapes(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
     const king = workingPosition.board.findKing(color);
     if (!king) {
       return 0;
@@ -824,13 +854,27 @@ export class ThinkingGuideAnalyzer {
   }
 
   private countLegalCheckCandidates(position: ImmutablePosition, color: Color): number {
-    return this.listLegalMoves(position, color).filter((move) => this.givesCheck(position, move))
-      .length;
+    const workingPosition = this.positionWithColor(position, color);
+    return this.listLegalMovesForSideToMove(workingPosition).filter((move) =>
+      this.givesCheck(workingPosition, move),
+    ).length;
+  }
+
+  private countForcingCheckCandidates(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
+    return this.listLegalMovesForSideToMove(workingPosition).filter((move) => {
+      const next = workingPosition.clone();
+      if (!next.doMove(move) || !next.board.isChecked(next.color)) {
+        return false;
+      }
+      return this.listLegalMovesForSideToMove(next).length <= 2;
+    }).length;
   }
 
   private countMateInOneCandidates(position: ImmutablePosition, color: Color): number {
-    return this.listLegalMoves(position, color).filter((move) =>
-      this.givesCheckmate(position, move),
+    const workingPosition = this.positionWithColor(position, color);
+    return this.listLegalMovesForSideToMove(workingPosition).filter((move) =>
+      this.givesCheckmate(workingPosition, move),
     ).length;
   }
 
@@ -851,12 +895,7 @@ export class ThinkingGuideAnalyzer {
   }
 
   private listLegalMoves(position: ImmutablePosition, color: Color): Move[] {
-    if (position.color !== color) {
-      const copy = position.clone();
-      copy.setColor(color);
-      return this.listLegalMovesForSideToMove(copy);
-    }
-    return this.listLegalMovesForSideToMove(position);
+    return this.listLegalMovesForSideToMove(this.positionWithColor(position, color));
   }
 
   private listLegalMovesForSideToMove(position: ImmutablePosition): Move[] {
