@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { InitialPositionSFEN, Position, Record } from "tsshogi";
 import {
+  ThinkingGuideAdviceCategory,
+  ThinkingGuideAdviceConfidence,
   ThinkingGuideAnalyzer,
   ThinkingGuideFactor,
   ThinkingGuidePhase,
@@ -22,6 +24,8 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.detail).toContain(
       "王手候補だけでは速度優勢と断定しません",
     );
+    expect(guide.policy.category).toBe(guide.advice.category);
+    expect(guide.policy.reasonFactors.length).toBeGreaterThan(0);
   });
 
   it("detects material advantage for the side to move", () => {
@@ -83,12 +87,16 @@ describe("ThinkingGuideAnalyzer", () => {
     const detail = safety?.detail;
     const castle = safety?.comparisons.find((comparison) => comparison.id === "castle-name");
     const network = safety?.comparisons.find((comparison) => comparison.id === "network");
+    const signals = safety?.comparisons.find((comparison) => comparison.id === "safety-signals");
 
     expect(detail).toContain("美濃囲い");
     expect(detail).toContain("金銀");
     expect(detail).toContain("守備駒の連結");
     expect(castle?.self.text).toBe("美濃囲い");
     expect(network?.self.text).toContain("本");
+    expect(signals?.self.text).toContain("堅さ:");
+    expect(signals?.self.text).toContain("広さ:");
+    expect(signals?.self.text).toContain("厚み:");
   });
 
   it("explains idle pieces and blocked rook lines", () => {
@@ -170,6 +178,21 @@ describe("ThinkingGuideAnalyzer", () => {
     const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
 
     expect(guide.phase).toBe(ThinkingGuidePhase.MIDDLEGAME);
+    expect(guide.phaseScores[ThinkingGuidePhase.MIDDLEGAME]).toBeGreaterThan(
+      guide.phaseScores[ThinkingGuidePhase.OPENING],
+    );
+  });
+
+  it("uses policy signals to prepare when a sitting king enters contact", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/4p4/4P4/9/9/9/4K4 b - 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.policy.category).toBe(ThinkingGuideAdviceCategory.PREPARE);
+    expect(guide.policy.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.policy.advice).toContain("危険形");
+    expect(guide.policy.reasons.join("")).toContain("居玉");
+    expect(guide.advice.summary).toBe(guide.policy.advice);
   });
 
   it("treats being in check as a speed disadvantage", () => {
@@ -183,6 +206,87 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.detail).toContain(
       "王手を解消",
     );
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.DEFEND);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.CONFIRMED);
+    expect(guide.advice.nextFocus).toContain("自玉周辺");
+  });
+
+  it("advises forcing when USI mate information is available", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      engineLines: [{ sourceLabel: "テストエンジン", depth: 12, scoreMate: 5 }],
+    });
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.FORCE);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.CONFIRMED);
+    expect(guide.advice.summary).toContain("詰み");
+    expect(guide.advice.nextFocus).toContain("詰み筋");
+  });
+
+  it("advises avoiding a speed race when material lead is paired with king danger", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/3gsg3/9/9/9/9/9/9/4K4 b RBG 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.AVOID_RACE);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.advice.summary).toContain("速度勝負");
+  });
+
+  it("advises counterattacking when behind in material but safer and active", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/4R4/9/9/5GSK1/4G4 b 2rb 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.COUNTER);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.advice.summary).toContain("反撃");
+    expect(guide.advice.reasons.join("")).toContain("駒の損得");
+    expect(guide.policy.reasonFactors).toEqual([
+      ThinkingGuideFactor.MATERIAL,
+      ThinkingGuideFactor.SAFETY,
+      ThinkingGuideFactor.ACTIVITY,
+      ThinkingGuideFactor.SPEED,
+    ]);
+  });
+
+  it("advises preparing in the initial position", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.PREPARE);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.TENTATIVE);
+    expect(guide.advice.nextFocus).toContain("玉の囲い");
+  });
+
+  it("advises playing slowly when material is ahead without immediate danger", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 b G 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.SLOW);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.advice.summary).toContain("駒得");
+    expect(guide.advice.reasons.join("")).toContain("持ち駒");
+    expect(guide.policy.reasonFactors).toContain(ThinkingGuideFactor.ACTIVITY);
+  });
+
+  it("prepares when material lead cannot yet become continuous attack", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/5G3/4K4 b - 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.advice.category).toBe(ThinkingGuideAdviceCategory.PREPARE);
+    expect(guide.advice.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.advice.summary).toContain("攻めの継続性");
+    expect(guide.advice.reasons.join("")).toContain("次弾");
+    expect(guide.policy.reasonFactors).toEqual([
+      ThinkingGuideFactor.MATERIAL,
+      ThinkingGuideFactor.ACTIVITY,
+      ThinkingGuideFactor.SPEED,
+    ]);
   });
 
   it("summarizes attack continuity by attacking piece count", () => {
@@ -231,6 +335,7 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(speed?.value).toBe("大幅有利");
     expect(kingState?.opponent.text).toContain("一手必至候補");
     expect(speed?.detail).toContain("どの応手にも一手詰みが残る");
+    expect(guide.policy.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
   });
 
   it("describes low immediate king danger without claiming zett", () => {
@@ -288,6 +393,101 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(detail).toContain("USI解析は接続済み");
     expect(detail).not.toContain("USI解析が未接続");
     expect(detail).not.toContain("詰み探索結果は未接続");
+    expect(guide.policy.engineReference).toContain("テストエンジン");
+    expect(guide.policy.engineReference).toContain("読み筋初手");
+    expect(guide.policy.reasons.join("")).not.toContain("テストエンジン");
+  });
+
+  it("keeps lightweight forced threatmate policy below confirmed confidence", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 b RG 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.policy.category).toBe(ThinkingGuideAdviceCategory.FORCE);
+    expect(guide.policy.confidence).toBe(ThinkingGuideAdviceConfidence.LIKELY);
+    expect(guide.policy.reasons.join("")).toContain("一手必至候補");
+    expect(guide.policy.cautions.join("")).toContain("浅い確認");
+  });
+
+  it("locks practical policy baselines for tuning", () => {
+    const positions = [
+      {
+        name: "initial position",
+        sfen: InitialPositionSFEN.STANDARD,
+        category: ThinkingGuideAdviceCategory.PREPARE,
+        confidence: ThinkingGuideAdviceConfidence.TENTATIVE,
+        factors: [ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SAFETY],
+      },
+      {
+        name: "material lead with safety",
+        sfen: "4k4/9/9/9/9/9/9/9/4K4 b R 1",
+        category: ThinkingGuideAdviceCategory.SLOW,
+        confidence: ThinkingGuideAdviceConfidence.LIKELY,
+        factors: [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SAFETY,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SPEED,
+        ],
+      },
+      {
+        name: "material lead but thin king",
+        sfen: "4k4/3gsg3/9/9/9/9/9/9/4K4 b RBG 1",
+        category: ThinkingGuideAdviceCategory.AVOID_RACE,
+        confidence: ThinkingGuideAdviceConfidence.LIKELY,
+        factors: [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SPEED,
+          ThinkingGuideFactor.SAFETY,
+        ],
+      },
+      {
+        name: "material loss with counterplay",
+        sfen: "4k4/9/9/9/4R4/9/9/5GSK1/4G4 b 2rb 1",
+        category: ThinkingGuideAdviceCategory.COUNTER,
+        confidence: ThinkingGuideAdviceConfidence.LIKELY,
+        factors: [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SAFETY,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SPEED,
+        ],
+      },
+      {
+        name: "material lead without continuity",
+        sfen: "4k4/9/9/9/9/9/9/5G3/4K4 b - 1",
+        category: ThinkingGuideAdviceCategory.PREPARE,
+        confidence: ThinkingGuideAdviceConfidence.LIKELY,
+        factors: [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SPEED,
+        ],
+      },
+      {
+        name: "threatmate pressure",
+        sfen: "3sks3/9/4+P4/9/7+B1/9/9/9/9 b S2rb4gs4n4l17p 1",
+        category: ThinkingGuideAdviceCategory.FORCE,
+        confidence: ThinkingGuideAdviceConfidence.LIKELY,
+        factors: [
+          ThinkingGuideFactor.SPEED,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SAFETY,
+        ],
+      },
+    ];
+
+    for (const sample of positions) {
+      const position = new Position();
+      position.resetBySFEN(sample.sfen);
+      const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+      expect(guide.policy.category, sample.name).toBe(sample.category);
+      expect(guide.policy.confidence, sample.name).toBe(sample.confidence);
+      expect(guide.policy.reasonFactors, sample.name).toEqual(sample.factors);
+      expect(guide.policy.reasons.length, sample.name).toBeGreaterThan(0);
+      expect(guide.policy.nextFocus.length, sample.name).toBeGreaterThan(0);
+    }
   });
 
   it("keeps practical baseline positions explainable for later tuning", () => {

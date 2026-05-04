@@ -390,6 +390,22 @@ export const en: Texts = {
             : "The speed gap is still small. Improve the position before trying to finish the attack."
       }`,
   },
+  thinkingGuideAdviceCategories: {
+    force: "Force",
+    slow: "Play slowly",
+    defend: "Defend",
+    prepare: "Prepare",
+    counter: "Counterattack",
+    "avoid-race": "Avoid a speed race",
+  },
+  thinkingGuideAdviceConfidence: {
+    confirmed: "Confirmed",
+    likely: "Likely",
+    tentative: "Needs checking",
+  },
+  thinkingGuideAdviceReasons: "Reasons",
+  thinkingGuideAdviceNextFocus: "Next focus",
+  thinkingGuideAdviceCautions: "Cautions",
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
     `This is currently the ${phase}. In this phase, check ${primaryFactor} first.\n\nThe current judgment is ${primaryValue}. Keep the good factors intact, and if a weak factor stands out, avoid rushing the attack and improve that weakness first.`,
   thinkingGuideSample: {

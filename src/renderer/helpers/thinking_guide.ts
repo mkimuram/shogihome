@@ -33,6 +33,21 @@ export enum ThinkingGuideAdvantage {
   VERY_BAD = "very-bad",
 }
 
+export enum ThinkingGuideAdviceCategory {
+  FORCE = "force",
+  SLOW = "slow",
+  DEFEND = "defend",
+  PREPARE = "prepare",
+  COUNTER = "counter",
+  AVOID_RACE = "avoid-race",
+}
+
+export enum ThinkingGuideAdviceConfidence {
+  CONFIRMED = "confirmed",
+  LIKELY = "likely",
+  TENTATIVE = "tentative",
+}
+
 export type ThinkingGuideSideStatus =
   | "very-good"
   | "good"
@@ -66,11 +81,34 @@ export type ThinkingGuideItem = {
   comparisons: ThinkingGuideComparison[];
 };
 
+export type ThinkingGuideAdvice = {
+  category: ThinkingGuideAdviceCategory;
+  confidence: ThinkingGuideAdviceConfidence;
+  summary: string;
+  reasons: string[];
+  nextFocus: string[];
+  cautions: string[];
+};
+
+export type ThinkingGuidePolicy = {
+  category: ThinkingGuideAdviceCategory;
+  confidence: ThinkingGuideAdviceConfidence;
+  title: string;
+  reasonFactors: ThinkingGuideFactor[];
+  engineReference?: string;
+  advice: string;
+  reasons: string[];
+  nextFocus: string[];
+  cautions: string[];
+};
+
 export type ThinkingGuideData = {
   phase: ThinkingGuidePhase;
   phaseName: string;
+  phaseScores: Record<ThinkingGuidePhase, number>;
   items: ThinkingGuideItem[];
-  advice: string;
+  policy: ThinkingGuidePolicy;
+  advice: ThinkingGuideAdvice;
 };
 
 export type ThinkingGuideEngineLine = {
@@ -94,8 +132,25 @@ type FactorAnalysis = {
   score: number;
   evidence: string;
   comparisons: ThinkingGuideComparison[];
+  raw?: {
+    material?: MaterialInfo;
+    activity?: { own: ActivityInfo; enemy: ActivityInfo };
+    safety?: { own: CastleInfo; enemy: CastleInfo };
+    speed?: SpeedInfo;
+  };
 };
 type FactorAnalyses = Record<ThinkingGuideFactor, FactorAnalysis>;
+type MaterialInfo = {
+  score: number;
+  handAttackTargets: number;
+  handDefenseTargets: number;
+  handThirdTargets: number;
+  handPieceCount: number;
+};
+type SafetySignalLevel = "high" | "medium" | "low" | "unknown";
+type EscapeSignalLevel = "wide" | "normal" | "narrow" | "unknown";
+type DistanceSignalLevel = "far" | "normal" | "near" | "unknown";
+type DangerSignalLevel = "confirmed" | "likely" | "low" | "unknown";
 type CastleInfo = {
   name?: string;
   defenderCount: number;
@@ -104,11 +159,19 @@ type CastleInfo = {
   enemyPressure: number;
   depth: number;
   networkEdges: number;
+  battlefieldDistance: number;
+  thicknessCount: number;
+  castleSolidity: SafetySignalLevel;
+  kingEscape: EscapeSignalLevel;
+  kingDistance: DistanceSignalLevel;
+  defensiveThickness: SafetySignalLevel;
+  immediateDanger: DangerSignalLevel;
 };
 type ActivityInfo = {
   attack: number;
   defense: number;
   third: number;
+  attackPieceCount: number;
   promotedCount: number;
   opponentKingPressure: number;
   handDropAttackTargets: number;
@@ -118,6 +181,8 @@ type ActivityInfo = {
   handDropAttackPieces: string[];
   handDropAttackMajorPieces: string[];
   handDropDefensePieces: string[];
+  usefulDropSquares: number;
+  idlePieces: string[];
   idleKnights: string[];
   rookLine?: string;
   bishopLine?: string;
@@ -157,6 +222,35 @@ type EngineSpeedInfo = {
   upperBound?: boolean;
   firstMoveText?: string;
   firstMoveGivesCheck?: boolean;
+};
+type AttackDefenseBalance = "attack-heavy" | "defense-heavy" | "balanced" | "thin";
+type AttackContinuity = "strong" | "normal" | "thin" | "none" | "unknown";
+type AdviceSignals = {
+  phase: ThinkingGuidePhase;
+  phaseScores: Record<ThinkingGuidePhase, number>;
+  phaseBlendText: string;
+  material: number;
+  activity: number;
+  safety: number;
+  speed: number;
+  materialInfo?: MaterialInfo;
+  activityInfo?: ActivityInfo;
+  ownSafety?: CastleInfo;
+  enemySafety?: CastleInfo;
+  speedInfo?: SpeedInfo;
+  ownImmediateDanger: boolean;
+  ownThin: boolean;
+  ownSolid: boolean;
+  ownThick: boolean;
+  enemyThin: boolean;
+  hasIdlePieces: boolean;
+  attackIsThin: boolean;
+  usefulHands: number;
+  isSittingKing: boolean;
+  kingRookProximity: boolean;
+  kingOpenLineCount: number;
+  attackDefenseBalance: AttackDefenseBalance;
+  attackContinuity: AttackContinuity;
 };
 
 const pieceValues: Record<PieceType, number> = {
@@ -214,7 +308,8 @@ export class ThinkingGuideAnalyzer {
     this.mateInOneCache.clear();
     const position = record.position;
     const color = position.color;
-    const phase = this.detectPhase(record);
+    const phaseScores = this.detectPhaseScores(record);
+    const phase = this.phaseFromScores(phaseScores);
     const analyses = this.analyzeFactors(position, color, context);
     const priorityMap = this.buildPriorityMap(phase);
     const items = [
@@ -223,16 +318,25 @@ export class ThinkingGuideAnalyzer {
       ThinkingGuideFactor.ACTIVITY,
       ThinkingGuideFactor.SAFETY,
     ].map((factor) => this.buildItem(factor, analyses[factor], priorityMap[factor]));
-    const primary = items.reduce((a, b) => (a.priority < b.priority ? a : b));
+    const policy = this.withEngineReference(
+      this.generatePolicy(position, color, phase, phaseScores, analyses),
+      analyses[ThinkingGuideFactor.SPEED].raw?.speed?.engine,
+    );
     return {
       phase,
       phaseName: phaseName(phase),
+      phaseScores,
       items,
-      advice: t.thinkingGuideAdvice(phaseName(phase), primary.label, primary.value),
+      policy,
+      advice: this.policyToAdvice(policy),
     };
   }
 
   private detectPhase(record: ImmutableRecord): ThinkingGuidePhase {
+    return this.phaseFromScores(this.detectPhaseScores(record));
+  }
+
+  private detectPhaseScores(record: ImmutableRecord): Record<ThinkingGuidePhase, number> {
     const position = record.position;
     const ply = record.current.ply;
     const handCount =
@@ -255,19 +359,40 @@ export class ThinkingGuideAnalyzer {
       );
     }).length;
 
-    if (
-      ply >= 80 ||
-      promotedCount >= 3 ||
-      handCount >= 12 ||
-      kingPressure >= 5 ||
-      checkCandidateCount >= 5
-    ) {
-      return ThinkingGuidePhase.ENDGAME;
-    }
-    if (ply >= 25 || promotedCount >= 1 || handCount >= 4 || collisionCount >= 2) {
-      return ThinkingGuidePhase.MIDDLEGAME;
-    }
-    return ThinkingGuidePhase.OPENING;
+    const opening = Math.max(
+      0,
+      100 -
+        Math.max(0, ply - 1) * 2 -
+        handCount * 7 -
+        promotedCount * 20 -
+        collisionCount * 12 -
+        kingPressure * 10 -
+        checkCandidateCount * 8,
+    );
+    const middlegame =
+      Math.min(55, ply * 2) +
+      Math.min(30, handCount * 8) +
+      promotedCount * 15 +
+      collisionCount * 45 +
+      Math.min(25, kingPressure * 5);
+    const endgame =
+      Math.max(0, ply - 45) * 2 +
+      promotedCount * 18 +
+      Math.max(0, handCount - 6) * 8 +
+      kingPressure * 15 +
+      checkCandidateCount * 18;
+
+    return {
+      [ThinkingGuidePhase.OPENING]: opening,
+      [ThinkingGuidePhase.MIDDLEGAME]: middlegame,
+      [ThinkingGuidePhase.ENDGAME]: endgame,
+    };
+  }
+
+  private phaseFromScores(scores: Record<ThinkingGuidePhase, number>): ThinkingGuidePhase {
+    return (Object.entries(scores) as Array<[ThinkingGuidePhase, number]>).sort(
+      ([, a], [, b]) => b - a,
+    )[0][0];
   }
 
   private analyzeFactors(
@@ -290,10 +415,23 @@ export class ThinkingGuideAnalyzer {
     opponent: Color,
   ): FactorAnalysis {
     const score = this.materialScore(position, color, opponent);
+    const handDrops = this.handDropInfo(position, color, opponent);
     return {
       score,
-      evidence: this.buildEvidence([this.materialTradeText(position, color, opponent)]),
+      evidence: this.buildEvidence([
+        this.materialTradeText(position, color, opponent),
+        this.materialHandFlexibilityText(position, color, handDrops),
+      ]),
       comparisons: this.materialComparisons(position, color, opponent),
+      raw: {
+        material: {
+          score,
+          handAttackTargets: handDrops.attackTargets,
+          handDefenseTargets: handDrops.defenseTargets,
+          handThirdTargets: handDrops.thirdTargets,
+          handPieceCount: this.countHandPieces(position, color),
+        },
+      },
     };
   }
 
@@ -309,6 +447,7 @@ export class ThinkingGuideAnalyzer {
       score,
       evidence: this.buildEvidence(this.activityEvidence(own)),
       comparisons: this.activityComparisons(own, enemy),
+      raw: { activity: { own, enemy } },
     };
   }
 
@@ -324,6 +463,7 @@ export class ThinkingGuideAnalyzer {
       score,
       evidence: this.buildEvidence(this.safetyEvidence(own, enemy)),
       comparisons: this.safetyComparisons(own, enemy),
+      raw: { safety: { own, enemy } },
     };
   }
 
@@ -339,7 +479,469 @@ export class ThinkingGuideAnalyzer {
       score,
       evidence: this.buildEvidence(this.speedEvidence(info)),
       comparisons: this.speedComparisons(info),
+      raw: { speed: info },
     };
+  }
+
+  private generatePolicy(
+    position: ImmutablePosition,
+    color: Color,
+    phase: ThinkingGuidePhase,
+    phaseScores: Record<ThinkingGuidePhase, number>,
+    analyses: FactorAnalyses,
+  ): ThinkingGuidePolicy {
+    const signals = this.buildAdviceSignals(position, color, phase, phaseScores, analyses);
+    const {
+      material,
+      activity,
+      safety,
+      speed,
+      materialInfo,
+      activityInfo,
+      ownSafety,
+      speedInfo,
+      ownImmediateDanger,
+      ownThin,
+      ownSolid,
+      ownThick,
+      enemyThin,
+      hasIdlePieces,
+      attackIsThin,
+      usefulHands,
+      attackDefenseBalance,
+      attackContinuity,
+    } = signals;
+    const hasAttackContinuity = attackContinuity === "strong" || attackContinuity === "normal";
+    const lacksAttackContinuity = attackContinuity === "none" || attackContinuity === "thin";
+    const attackIsOverweighted = attackDefenseBalance === "attack-heavy";
+    const defenseIsOverweighted = attackDefenseBalance === "defense-heavy";
+
+    if (speedInfo?.engine?.scoreMate !== undefined && speedInfo.engine.scoreMate < 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.DEFEND,
+        ThinkingGuideAdviceConfidence.CONFIRMED,
+        "自玉に詰みが見えているため、攻め合いではなく受けの確認が最優先です。",
+        [`${Math.abs(speedInfo.engine.scoreMate)}手詰みがUSI解析で示されています。`],
+        ["自玉への王手", "合駒", "逃げ道", "詰めろ逃れ"],
+        ["駒得や攻め駒の働きより、詰みを消せるかを先に確認します。"],
+      );
+    }
+    if (speedInfo?.ownChecked) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.DEFEND,
+        ThinkingGuideAdviceConfidence.CONFIRMED,
+        "現在王手がかかっているため、まず王手を解消します。",
+        ["王手中の局面では、合法に受ける手以外は選べません。"],
+        ["自玉周辺", "王手の駒", "取る・逃げる・合駒の候補"],
+        ["攻めの継続や駒得は、王手を受けた後に評価します。"],
+      );
+    }
+    if ((speedInfo?.opponentMateInOneCandidates || 0) > 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.DEFEND,
+        ThinkingGuideAdviceConfidence.CONFIRMED,
+        "自玉に一手詰み候補があるため、受けを最優先にします。",
+        [`相手の一手詰み候補が${speedInfo?.opponentMateInOneCandidates}手あります。`],
+        ["自玉3x3", "相手の持ち駒", "逃げ道", "詰みを消す受け"],
+        ["駒を取る手や攻め合いは、詰みを消している場合だけ候補にします。"],
+      );
+    }
+    if ((speedInfo?.opponentForcedThreatmateCandidates || 0) > 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.DEFEND,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "自玉に一手必至候補があるため、速度勝負を避けて受けを確認します。",
+        [`相手の一手必至候補が${speedInfo?.opponentForcedThreatmateCandidates}手あります。`],
+        ["自玉への詰めろ", "攻防手", "相手の打ち込み場所"],
+        ["必至候補は軽量判定の範囲なので、実戦では読みで確認します。"],
+      );
+    }
+
+    if (speedInfo?.engine?.scoreMate !== undefined && speedInfo.engine.scoreMate > 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.FORCE,
+        ThinkingGuideAdviceConfidence.CONFIRMED,
+        "相手玉に詰みが見えているため、駒損を気にしすぎず寄せを優先します。",
+        [`${speedInfo.engine.scoreMate}手詰みがUSI解析で示されています。`],
+        ["相手玉への王手", "詰み筋", "持ち駒の使い所"],
+        ["読み筋を外すと攻めが切れるため、王手の継続を確認します。"],
+      );
+    }
+    if ((speedInfo?.ownMateInOneCandidates || 0) > 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.FORCE,
+        ThinkingGuideAdviceConfidence.CONFIRMED,
+        "相手玉に一手詰み候補があるため、寄せを最優先に確認します。",
+        [`一手詰み候補が${speedInfo?.ownMateInOneCandidates}手あります。`],
+        ["相手玉3x3", "王手候補", "持ち駒の打ち場所"],
+        ["詰み候補が複数ある場合も、王手放置にならない手を選びます。"],
+      );
+    }
+    if ((speedInfo?.ownForcedThreatmateCandidates || 0) > 0) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.FORCE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "相手玉に一手必至候補があるため、速度を優先して寄せます。",
+        [`一手必至候補が${speedInfo?.ownForcedThreatmateCandidates}手あります。`],
+        ["相手の応手", "一手詰みが残る形", "攻め駒の連携"],
+        ["必至候補は浅い確認なので、相手の受けを一通り確認します。"],
+        [ThinkingGuideFactor.SPEED, ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SAFETY],
+      );
+    }
+
+    if (
+      material <= -150 &&
+      (safety >= 80 || ownSolid || ownThick) &&
+      (activity >= 120 || speed >= 120 || enemyThin || hasAttackContinuity || attackIsOverweighted)
+    ) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.COUNTER,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        hasAttackContinuity
+          ? "駒損をしているため、堅さと攻めの継続性を使って反撃を狙います。"
+          : attackIsOverweighted
+            ? "駒損をしているため、堅さと攻め駒の働きを使って反撃を狙います。"
+            : "駒損をしているため、堅さと相手玉の薄さを使って反撃を狙います。",
+        [
+          `駒の損得は${material}点で遅れています。`,
+          ownSolid
+            ? "自玉は守備の連結があり、即時の危険は低めです。"
+            : `玉の堅さは${safety}点で、攻め合いの保険があります。`,
+          hasAttackContinuity
+            ? "攻め駒や持ち駒の候補があり、反撃が一手で終わりにくい形です。"
+            : attackIsOverweighted
+              ? "攻め側へ駒の働きが寄っており、受け一辺倒にしない価値があります。"
+              : "相手玉の薄さや速度を使って、反撃の根拠を作れます。",
+        ],
+        ["相手玉の薄い場所", "持ち駒投入", "攻め駒の連携", "相手の遊び駒"],
+        ["反撃が一手だけで切れる場合は、先に攻め駒を増やします。"],
+        [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SAFETY,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SPEED,
+        ],
+      );
+    }
+
+    if ((speedInfo?.opponentThreatmateCandidates || 0) > 0 || speed <= -450) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.DEFEND,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "自玉の速度負けが見えるため、攻める前に受けを確認したい局面です。",
+        [
+          (speedInfo?.opponentThreatmateCandidates || 0) > 0
+            ? `相手の詰めろ候補が${speedInfo?.opponentThreatmateCandidates}手あります。`
+            : `速度評価が${speed}点で手番側から見て大きく悪い状態です。`,
+        ],
+        ["自玉への詰めろ", "相手の王手候補", "逃げ道", "攻防手"],
+        ["詰めろ候補は一手詰みベースの推定なので、断定せず確認します。"],
+      );
+    }
+    if (
+      (speedInfo?.ownThreatmateCandidates || 0) > 0 ||
+      speed >= 450 ||
+      (material < 150 && speed >= 120 && hasAttackContinuity && (enemyThin || attackIsOverweighted))
+    ) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.FORCE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "相手玉へ迫れる材料と継続性があるため、攻めを切らさない方針です。",
+        [
+          (speedInfo?.ownThreatmateCandidates || 0) > 0
+            ? `詰めろ候補が${speedInfo?.ownThreatmateCandidates}手あります。`
+            : speed >= 450
+              ? `速度評価が${speed}点で手番側に大きく傾いています。`
+              : `速度評価は${speed}点ですが、攻めの継続性と相手玉の薄さが方針を押し上げています。`,
+          hasAttackContinuity
+            ? "攻め駒や持ち駒の追加候補があり、次の攻めを作りやすい形です。"
+            : "速度差を活かして、相手に受けを強要します。",
+        ],
+        ["相手玉周辺", "詰めろ候補", "攻め駒の援軍", "持ち駒の打ち場所"],
+        ["王手候補の数だけで速度優勢とは断定せず、攻めが続くかを確認します。"],
+        [ThinkingGuideFactor.SPEED, ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SAFETY],
+      );
+    }
+
+    if (material >= 150 && (safety <= -150 || speed <= -150 || ownImmediateDanger || ownThin)) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.AVOID_RACE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "駒得はありますが、自玉の危険があるため速度勝負を避けます。",
+        [
+          `駒の損得は${material}点リードしています。`,
+          ownImmediateDanger
+            ? "自玉には王手・利き集中・逃げ道不足のいずれかが見えます。"
+            : ownThin
+              ? "自玉は薄いか、戦場に近い形です。"
+              : safety <= -150
+                ? `玉の堅さは${safety}点で不安があります。`
+                : `速度は${speed}点で遅れています。`,
+        ],
+        ["自玉の打ち込み筋", "相手の持ち駒", "攻防手", "安全な交換"],
+        ["駒得だけで攻め合うと、相手の手番で寄せられる可能性があります。"],
+      );
+    }
+    if (
+      material >= 150 &&
+      speed < 450 &&
+      (hasIdlePieces || ((lacksAttackContinuity || defenseIsOverweighted) && activity < 120))
+    ) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.PREPARE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "駒得はありますが、攻めの継続性を作ってから優位を活かします。",
+        [
+          `駒の損得は${material}点リードしています。`,
+          hasIdlePieces
+            ? `遊び駒の候補が${activityInfo?.idlePieces.slice(0, 2).join("・")}に見えます。`
+            : lacksAttackContinuity
+              ? "攻め駒や持ち駒の次弾が少なく、今すぐ決めに行く根拠は薄めです。"
+              : "駒の働きが守備側へ寄っており、攻めへ転用する準備が必要です。",
+        ],
+        ["遊び駒", "飛角のライン", "持ち駒の打ち場所", "安全な交換"],
+        ["駒得をすぐ攻めに使えない場合は、局面を急がせすぎないようにします。"],
+        [ThinkingGuideFactor.MATERIAL, ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SPEED],
+      );
+    }
+    if (material >= 150 && safety >= -120 && speed >= -120) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.SLOW,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        defenseIsOverweighted || lacksAttackContinuity
+          ? "駒得はありますが、攻め急がず守備の厚みと交換で差を保つ方針です。"
+          : "駒得を活かして、無理に急がず局面を安定させる方針です。",
+        [
+          `駒の損得は${material}点リードし、自玉の即時危険は大きくありません。`,
+          defenseIsOverweighted
+            ? "駒の働きは守備側に寄っており、相手の攻めを切らしてから駒得を残しやすい形です。"
+            : lacksAttackContinuity
+              ? "攻めの継続性はまだ強くないため、無理な寄せより安全な交換が合います。"
+              : usefulHands !== 0
+                ? `持ち駒は攻めや受けに使える候補が${usefulHands}か所あります。`
+                : ownThick
+                  ? "自玉は厚みがあり、相手の侵入を遠くで止めやすい形です。"
+                  : "安全な交換で戦力差を残す方針です。",
+        ],
+        ["安全な駒交換", "受けに使える持ち駒", "相手の攻め駒", "遊び駒の活用"],
+        ["終盤速度や詰めろが見えた場合は、駒得より速度判断を優先します。"],
+        [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SAFETY,
+          ThinkingGuideFactor.ACTIVITY,
+          ThinkingGuideFactor.SPEED,
+        ],
+      );
+    }
+    if (material <= -150 && (attackIsThin || lacksAttackContinuity)) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.PREPARE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "駒損で攻めも細いため、すぐに決めに行かず攻め駒を増やします。",
+        [
+          `駒の損得は${material}点で遅れています。`,
+          lacksAttackContinuity
+            ? "攻めの継続性が弱く、単発の王手や打ち込みでは切れやすい状態です。"
+            : "攻め駒や持ち駒の打ち込み候補がまだ少ない状態です。",
+        ],
+        ["攻め駒の援軍", "飛角のライン", "相手の攻めを遅らせる手", "持ち駒"],
+        ["無理な王手だけでは攻めが切れやすいため、継続性を確認します。"],
+        [ThinkingGuideFactor.MATERIAL, ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SPEED],
+      );
+    }
+    if (
+      (signals.isSittingKing || signals.kingRookProximity || signals.kingOpenLineCount >= 1) &&
+      (phase !== ThinkingGuidePhase.OPENING ||
+        signals.phaseScores[ThinkingGuidePhase.MIDDLEGAME] >= 50 ||
+        signals.phaseScores[ThinkingGuidePhase.ENDGAME] >= 40 ||
+        safety < -120)
+    ) {
+      const dangerReason = signals.isSittingKing
+        ? "自玉が居玉に近く、戦いが始まる前に安全度を上げたい形です。"
+        : signals.kingRookProximity
+          ? "玉と飛車が近く、王手飛車や同時攻撃の筋を警戒したい形です。"
+          : "玉のラインやこびんに相手の利きが見えます。";
+      return this.policy(
+        ThinkingGuideAdviceCategory.PREPARE,
+        ThinkingGuideAdviceConfidence.LIKELY,
+        "自玉の危険形を先に整理してから、攻めや駒得を活かします。",
+        [dangerReason, `現在の進行度は${signals.phaseBlendText}です。`],
+        ["玉の移動先", "玉飛接近", "こびん", "飛角のライン"],
+        ["具体的な詰みや詰めろがある場合は、補強より受けを優先します。"],
+      );
+    }
+    if (phase === ThinkingGuidePhase.OPENING || activity <= -150 || hasIdlePieces) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.PREPARE,
+        ThinkingGuideAdviceConfidence.TENTATIVE,
+        "まだ整える価値が高い局面です。囲いと攻め駒の働きを優先します。",
+        [
+          phase === ThinkingGuidePhase.OPENING
+            ? "序盤は玉の堅さと駒の働きが優先されます。"
+            : hasIdlePieces
+              ? `遊び駒の候補が${activityInfo?.idlePieces.slice(0, 2).join("・")}に見えます。`
+              : `駒の働きが${activity}点で遅れています。`,
+        ],
+        ["玉の囲い", "飛角のライン", "銀桂の進出", "遊び駒"],
+        ["終盤の詰みや詰めろが絡む場合は、整える余裕はありません。"],
+      );
+    }
+    if (phase === ThinkingGuidePhase.ENDGAME && speed > 120) {
+      return this.policy(
+        ThinkingGuideAdviceCategory.FORCE,
+        ThinkingGuideAdviceConfidence.TENTATIVE,
+        "終盤で速度が重要なため、寄せの候補を優先して確認します。",
+        [`速度評価は${speed}点で手番側に傾いています。`],
+        ["王手候補", "詰めろ候補", "相手玉の逃げ道", "持ち駒"],
+        ["詰み探索で確認できていない場合は、寄せを断定しません。"],
+      );
+    }
+    return this.policy(
+      ThinkingGuideAdviceCategory.PREPARE,
+      ThinkingGuideAdviceConfidence.TENTATIVE,
+      "決定的な速度差はまだ見えないため、最も弱い要素を補って方針を作ります。",
+      [`現在は${phaseName(phase)}で、フェーズに応じた優先要素を確認します。`],
+      ["4要素の不利なカード", "次に働かせる駒", "自玉周辺の隙"],
+      ["評価値や王手候補だけで方針を決めず、盤面上の根拠を合わせて確認します。"],
+    );
+  }
+
+  private buildAdviceSignals(
+    position: ImmutablePosition,
+    color: Color,
+    phase: ThinkingGuidePhase,
+    phaseScores: Record<ThinkingGuidePhase, number>,
+    analyses: FactorAnalyses,
+  ): AdviceSignals {
+    const material = analyses[ThinkingGuideFactor.MATERIAL].score;
+    const activity = analyses[ThinkingGuideFactor.ACTIVITY].score;
+    const safety = analyses[ThinkingGuideFactor.SAFETY].score;
+    const speed = analyses[ThinkingGuideFactor.SPEED].score;
+    const materialInfo = analyses[ThinkingGuideFactor.MATERIAL].raw?.material;
+    const activityInfo = analyses[ThinkingGuideFactor.ACTIVITY].raw?.activity?.own;
+    const ownSafety = analyses[ThinkingGuideFactor.SAFETY].raw?.safety?.own;
+    const enemySafety = analyses[ThinkingGuideFactor.SAFETY].raw?.safety?.enemy;
+    const speedInfo = analyses[ThinkingGuideFactor.SPEED].raw?.speed;
+    const ownImmediateDanger =
+      ownSafety?.immediateDanger === "confirmed" || ownSafety?.immediateDanger === "likely";
+    const ownThin =
+      (ownSafety?.castleSolidity === "low" && (ownSafety.enemyPressure > 0 || speed < 0)) ||
+      (ownSafety?.kingEscape === "narrow" && ownSafety.enemyPressure > 0) ||
+      ownSafety?.kingDistance === "near";
+    const ownSolid =
+      ownSafety?.castleSolidity === "high" &&
+      ownSafety?.immediateDanger !== "confirmed" &&
+      ownSafety?.immediateDanger !== "likely";
+    const ownThick =
+      ownSafety?.defensiveThickness === "high" &&
+      ownSafety?.kingDistance !== "near" &&
+      ownSafety?.immediateDanger !== "confirmed";
+    const enemyThin =
+      enemySafety?.castleSolidity === "low" ||
+      enemySafety?.kingEscape === "narrow" ||
+      enemySafety?.immediateDanger === "likely";
+    const hasIdlePieces = (activityInfo?.idlePieces.length || 0) >= 2;
+    const attackIsThin =
+      (activityInfo?.attackPieceCount || 0) <= 1 && (activityInfo?.handDropAttackTargets || 0) <= 1;
+    const usefulHands =
+      (materialInfo?.handAttackTargets || 0) + (materialInfo?.handDefenseTargets || 0);
+    return {
+      phase,
+      phaseScores,
+      phaseBlendText: this.phaseBlendText(phaseScores),
+      material,
+      activity,
+      safety,
+      speed,
+      materialInfo,
+      activityInfo,
+      ownSafety,
+      enemySafety,
+      speedInfo,
+      ownImmediateDanger,
+      ownThin,
+      ownSolid,
+      ownThick,
+      enemyThin,
+      hasIdlePieces,
+      attackIsThin,
+      usefulHands,
+      isSittingKing: this.isSittingKing(position, color),
+      kingRookProximity: this.kingRookProximity(position, color),
+      kingOpenLineCount: this.kingLineWeaknessTexts(position, color).length,
+      attackDefenseBalance: this.attackDefenseBalance(activityInfo),
+      attackContinuity: this.attackContinuity(activityInfo, speedInfo),
+    };
+  }
+
+  private policy(
+    category: ThinkingGuideAdviceCategory,
+    confidence: ThinkingGuideAdviceConfidence,
+    summary: string,
+    reasons: string[],
+    nextFocus: string[],
+    cautions: string[],
+    reasonFactors: ThinkingGuideFactor[] = this.defaultPolicyFactors(category),
+  ): ThinkingGuidePolicy {
+    return {
+      category,
+      confidence,
+      title: t.thinkingGuideAdviceCategories[category],
+      reasonFactors,
+      advice: summary,
+      reasons: reasons.slice(0, 3),
+      nextFocus: nextFocus.slice(0, 4),
+      cautions: cautions.slice(0, 2),
+    };
+  }
+
+  private policyToAdvice(policy: ThinkingGuidePolicy): ThinkingGuideAdvice {
+    return {
+      category: policy.category,
+      confidence: policy.confidence,
+      summary: policy.advice,
+      reasons: policy.reasons,
+      nextFocus: policy.nextFocus,
+      cautions: policy.cautions,
+    };
+  }
+
+  private withEngineReference(
+    policy: ThinkingGuidePolicy,
+    engine?: EngineSpeedInfo,
+  ): ThinkingGuidePolicy {
+    const engineReference = this.engineReferenceText(engine);
+    return engineReference ? { ...policy, engineReference } : policy;
+  }
+
+  private engineReferenceText(engine?: EngineSpeedInfo): string | undefined {
+    if (!engine) {
+      return undefined;
+    }
+    const source = engine.sourceLabel || "USI解析";
+    const parts: string[] = [];
+    if (engine.depth !== undefined) {
+      parts.push(`深さ${engine.depth}`);
+    }
+    if (engine.scoreMate !== undefined) {
+      parts.push(
+        engine.scoreMate > 0
+          ? `${engine.scoreMate}手詰み`
+          : `${Math.abs(engine.scoreMate)}手詰まされ`,
+      );
+    } else if (engine.noMate) {
+      parts.push("詰みなし");
+    } else if (engine.score !== undefined) {
+      const bound = engine.lowerBound ? "以上" : engine.upperBound ? "以下" : "";
+      parts.push(`評価値${engine.score}${bound}`);
+    }
+    if (engine.firstMoveText) {
+      parts.push(`読み筋初手 ${engine.firstMoveText}`);
+    }
+    if (parts.length === 0) {
+      return undefined;
+    }
+    return `${source}: ${parts.join(" / ")}`;
   }
 
   private materialScore(position: ImmutablePosition, color: Color, opponent: Color): number {
@@ -388,6 +990,21 @@ export class ThinkingGuideAnalyzer {
       return `手番側は${ahead.join("・")}分リードしています。`;
     }
     return `手番側は${behind.join("・")}分遅れています。`;
+  }
+
+  private materialHandFlexibilityText(
+    position: ImmutablePosition,
+    color: Color,
+    handDrops: ReturnType<ThinkingGuideAnalyzer["handDropInfo"]>,
+  ): string | undefined {
+    if (this.countHandPieces(position, color) === 0) {
+      return undefined;
+    }
+    const usefulTargets = handDrops.attackTargets + handDrops.defenseTargets;
+    if (usefulTargets === 0) {
+      return "持ち駒はありますが、相手玉周辺や自玉周辺ですぐ使える場所は限られます。";
+    }
+    return `持ち駒は相手玉周辺${handDrops.attackTargets}か所、自玉周辺${handDrops.defenseTargets}か所で使える余地があります。`;
   }
 
   private materialComparisons(
@@ -659,7 +1276,7 @@ export class ThinkingGuideAnalyzer {
 
   private activityIdleEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
     const issues = [
-      ...info.idleKnights,
+      ...info.idlePieces,
       info.rookLine?.includes("自分の駒で止まっています") ? "飛車道" : undefined,
       info.bishopLine?.includes("自分の駒で止まり気味") ? "角筋" : undefined,
     ].filter((item): item is string => !!item);
@@ -712,6 +1329,7 @@ export class ThinkingGuideAnalyzer {
     let attack = 0;
     let defense = 0;
     let third = 0;
+    let attackPieceCount = 0;
     let promotedCount = 0;
     const handDrops = this.handDropInfo(position, color, opponent);
     for (const square of position.board.listNonEmptySquares()) {
@@ -735,7 +1353,11 @@ export class ThinkingGuideAnalyzer {
           piece.type === PieceType.SILVER ||
           piece.type === PieceType.KNIGHT)
       ) {
-        attack += Math.max(0, 90 - this.distance(square, opponentKing) * 15);
+        const attackPoint = Math.max(0, 90 - this.distance(square, opponentKing) * 15);
+        attack += attackPoint;
+        if (attackPoint >= 45 || this.distance(square, opponentKing) <= 3) {
+          attackPieceCount += 1;
+        }
       }
       if (ownKing && this.isDefenderPiece(piece.type)) {
         defense += Math.max(0, 80 - this.distance(square, ownKing) * 18);
@@ -758,6 +1380,7 @@ export class ThinkingGuideAnalyzer {
       attack,
       defense,
       third,
+      attackPieceCount,
       promotedCount,
       opponentKingPressure,
       handDropAttackTargets: handDrops.attackTargets,
@@ -767,6 +1390,8 @@ export class ThinkingGuideAnalyzer {
       handDropAttackPieces: handDrops.attackPieces,
       handDropAttackMajorPieces: handDrops.attackMajorPieces,
       handDropDefensePieces: handDrops.defensePieces,
+      usefulDropSquares: handDrops.attackTargets + handDrops.defenseTargets,
+      idlePieces: this.idlePieceTexts(position, color),
       idleKnights: this.idleKnightTexts(position, color),
       rookLine: this.rookBlockText(position, color),
       bishopLine: this.bishopLineText(position, color),
@@ -806,7 +1431,12 @@ export class ThinkingGuideAnalyzer {
       info.escapeCount * 25 +
       info.depth * 8 +
       info.networkEdges * 18 -
-      info.enemyPressure * 55
+      info.enemyPressure * 55 +
+      (info.castleSolidity === "high" ? 60 : info.castleSolidity === "low" ? -70 : 0) +
+      (info.kingEscape === "wide" ? 45 : info.kingEscape === "narrow" ? -65 : 0) +
+      (info.kingDistance === "far" ? 45 : info.kingDistance === "near" ? -55 : 0) +
+      (info.defensiveThickness === "high" ? 40 : info.defensiveThickness === "low" ? -25 : 0) +
+      (info.immediateDanger === "confirmed" ? -180 : info.immediateDanger === "likely" ? -100 : 0)
     );
   }
 
@@ -851,6 +1481,13 @@ export class ThinkingGuideAnalyzer {
         label: "バランス",
         self: this.balanceEvaluation(own),
         opponent: this.balanceEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "safety-signals",
+        label: "安全の内訳",
+        self: this.safetySignalEvaluation(own),
+        opponent: this.safetySignalEvaluation(enemy),
         evidence: "heuristic",
       },
     ];
@@ -921,6 +1558,27 @@ export class ThinkingGuideAnalyzer {
     };
   }
 
+  private safetySignalEvaluation(info: CastleInfo): ThinkingGuideSideEvaluation {
+    const dangerText =
+      info.immediateDanger === "confirmed"
+        ? "即時危険あり"
+        : info.immediateDanger === "likely"
+          ? "危険候補あり"
+          : "即時危険は低め";
+    const text = `堅さ:${signalLevelText(info.castleSolidity)}、広さ:${escapeLevelText(
+      info.kingEscape,
+    )}、遠さ:${distanceLevelText(info.kingDistance)}、厚み:${signalLevelText(
+      info.defensiveThickness,
+    )}、${dangerText}`;
+    const score =
+      signalLevelScore(info.castleSolidity) +
+      escapeLevelScore(info.kingEscape) +
+      distanceLevelScore(info.kingDistance) +
+      signalLevelScore(info.defensiveThickness) -
+      dangerLevelPenalty(info.immediateDanger);
+    return { text, status: statusFromScore(score * 80) };
+  }
+
   private castleInfo(position: ImmutablePosition, color: Color): CastleInfo {
     const king = position.board.findKing(color);
     if (!king) {
@@ -931,6 +1589,13 @@ export class ThinkingGuideAnalyzer {
         enemyPressure: 9,
         depth: 0,
         networkEdges: 0,
+        battlefieldDistance: 0,
+        thicknessCount: 0,
+        castleSolidity: "unknown",
+        kingEscape: "unknown",
+        kingDistance: "unknown",
+        defensiveThickness: "unknown",
+        immediateDanger: "unknown",
       };
     }
     const opponent = reverseColor(color);
@@ -951,17 +1616,124 @@ export class ThinkingGuideAnalyzer {
         horseCount += 1;
       }
     }
+    const escapeCount = this.countKingEscapes(position, color);
+    const enemyPressure = this.neighborsIncludingSelf(king).filter((square) =>
+      position.board.hasPower(square, opponent),
+    ).length;
+    const depth = this.normalizedSquare(king, color).rank;
+    const networkEdges = this.countDefenderNetworkEdges(defenderSquares);
+    const battlefieldDistance = this.kingBattlefieldDistance(position, king);
+    const thicknessCount = this.defensiveThicknessCount(position, color, king);
     return {
       name: this.detectCastleName(position, color, king),
       defenderCount,
       horseCount,
-      escapeCount: this.countKingEscapes(position, color),
-      enemyPressure: this.neighborsIncludingSelf(king).filter((square) =>
-        position.board.hasPower(square, opponent),
-      ).length,
-      depth: this.normalizedSquare(king, color).rank,
-      networkEdges: this.countDefenderNetworkEdges(defenderSquares),
+      escapeCount,
+      enemyPressure,
+      depth,
+      networkEdges,
+      battlefieldDistance,
+      thicknessCount,
+      castleSolidity: this.castleSolidityLevel(defenderCount, horseCount, networkEdges, depth),
+      kingEscape: this.kingEscapeLevel(escapeCount),
+      kingDistance: this.kingDistanceLevel(battlefieldDistance),
+      defensiveThickness: this.defensiveThicknessLevel(thicknessCount),
+      immediateDanger: this.immediateDangerLevel(position, color, enemyPressure, escapeCount),
     };
+  }
+
+  private castleSolidityLevel(
+    defenderCount: number,
+    horseCount: number,
+    networkEdges: number,
+    depth: number,
+  ): SafetySignalLevel {
+    if ((defenderCount >= 3 && networkEdges >= 2) || (defenderCount >= 2 && horseCount >= 1)) {
+      return "high";
+    }
+    if (defenderCount >= 2 || (defenderCount >= 1 && depth >= 8)) {
+      return "medium";
+    }
+    return "low";
+  }
+
+  private kingEscapeLevel(escapeCount: number): EscapeSignalLevel {
+    if (escapeCount >= 4) {
+      return "wide";
+    }
+    if (escapeCount >= 2) {
+      return "normal";
+    }
+    return "narrow";
+  }
+
+  private kingDistanceLevel(battlefieldDistance: number): DistanceSignalLevel {
+    if (battlefieldDistance >= 5) {
+      return "far";
+    }
+    if (battlefieldDistance >= 3) {
+      return "normal";
+    }
+    return "near";
+  }
+
+  private defensiveThicknessLevel(thicknessCount: number): SafetySignalLevel {
+    if (thicknessCount >= 4) {
+      return "high";
+    }
+    if (thicknessCount >= 2) {
+      return "medium";
+    }
+    return "low";
+  }
+
+  private immediateDangerLevel(
+    position: ImmutablePosition,
+    color: Color,
+    enemyPressure: number,
+    escapeCount: number,
+  ): DangerSignalLevel {
+    if (position.board.isChecked(color)) {
+      return "confirmed";
+    }
+    if (enemyPressure >= 4 || (enemyPressure >= 2 && escapeCount <= 1)) {
+      return "likely";
+    }
+    return "low";
+  }
+
+  private kingBattlefieldDistance(position: ImmutablePosition, king: Square): number {
+    const battlefield = position.board.listNonEmptySquares().filter((square) => {
+      const piece = position.board.at(square);
+      return piece && position.board.hasPower(square, reverseColor(piece.color));
+    });
+    if (battlefield.length === 0) {
+      return 9;
+    }
+    return Math.min(...battlefield.map((square) => this.distance(square, king)));
+  }
+
+  private defensiveThicknessCount(position: ImmutablePosition, color: Color, king: Square): number {
+    let count = 0;
+    const normalizedKing = this.normalizedSquare(king, color);
+    for (const square of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(square);
+      if (piece?.color !== color || piece.type === PieceType.KING) {
+        continue;
+      }
+      const normalized = this.normalizedSquare(square, color);
+      const distance = this.distance(square, king);
+      const inFrontOfKing = normalized.rank < normalizedKing.rank;
+      if (
+        distance >= 2 &&
+        distance <= 4 &&
+        inFrontOfKing &&
+        (this.isDefenderPiece(piece.type) || piece.type === PieceType.PAWN)
+      ) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   private speedScore(info: SpeedInfo): number {
@@ -1248,6 +2020,10 @@ export class ThinkingGuideAnalyzer {
     if (info.idleKnights.length !== 0) {
       evidence.push(`${info.idleKnights.join("と")}がまだ使えていません。`);
     }
+    const otherIdlePieces = info.idlePieces.filter((piece) => !info.idleKnights.includes(piece));
+    if (otherIdlePieces.length !== 0) {
+      evidence.push(`${otherIdlePieces.slice(0, 3).join("・")}は攻守から遠い遊び駒候補です。`);
+    }
     if (info.rookLine) {
       evidence.push(info.rookLine);
     }
@@ -1500,6 +2276,107 @@ export class ThinkingGuideAnalyzer {
     ) as Record<ThinkingGuideFactor, number>;
   }
 
+  private defaultPolicyFactors(category: ThinkingGuideAdviceCategory): ThinkingGuideFactor[] {
+    switch (category) {
+      case ThinkingGuideAdviceCategory.FORCE:
+        return [ThinkingGuideFactor.SPEED, ThinkingGuideFactor.ACTIVITY];
+      case ThinkingGuideAdviceCategory.SLOW:
+        return [ThinkingGuideFactor.MATERIAL, ThinkingGuideFactor.SAFETY];
+      case ThinkingGuideAdviceCategory.DEFEND:
+        return [ThinkingGuideFactor.SPEED, ThinkingGuideFactor.SAFETY];
+      case ThinkingGuideAdviceCategory.PREPARE:
+        return [ThinkingGuideFactor.ACTIVITY, ThinkingGuideFactor.SAFETY];
+      case ThinkingGuideAdviceCategory.COUNTER:
+        return [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SAFETY,
+          ThinkingGuideFactor.ACTIVITY,
+        ];
+      case ThinkingGuideAdviceCategory.AVOID_RACE:
+        return [
+          ThinkingGuideFactor.MATERIAL,
+          ThinkingGuideFactor.SPEED,
+          ThinkingGuideFactor.SAFETY,
+        ];
+    }
+  }
+
+  private phaseBlendText(scores: Record<ThinkingGuidePhase, number>): string {
+    const ranked = (Object.entries(scores) as Array<[ThinkingGuidePhase, number]>).sort(
+      ([, a], [, b]) => b - a,
+    );
+    const [primaryPhase, primaryScore] = ranked[0];
+    const [secondaryPhase, secondaryScore] = ranked[1];
+    if (primaryScore - secondaryScore <= 20) {
+      return `${phaseName(primaryPhase)}寄り（${phaseName(secondaryPhase)}も近い）`;
+    }
+    return phaseName(primaryPhase);
+  }
+
+  private isSittingKing(position: ImmutablePosition, color: Color): boolean {
+    const king = position.board.findKing(color);
+    if (!king) {
+      return false;
+    }
+    const normalized = this.normalizedSquare(king, color);
+    return normalized.rank >= 8 && normalized.file >= 4 && normalized.file <= 6;
+  }
+
+  private kingRookProximity(position: ImmutablePosition, color: Color): boolean {
+    const king = position.board.findKing(color);
+    if (!king) {
+      return false;
+    }
+    return position.board.listNonEmptySquares().some((square) => {
+      const piece = position.board.at(square);
+      return (
+        piece?.color === color &&
+        (piece.type === PieceType.ROOK || piece.type === PieceType.DRAGON) &&
+        this.distance(square, king) <= 2
+      );
+    });
+  }
+
+  private attackDefenseBalance(info?: ActivityInfo): AttackDefenseBalance {
+    if (!info) {
+      return "balanced";
+    }
+    if (info.attackPieceCount <= 1 && info.attack < 80) {
+      return "thin";
+    }
+    if (info.defense - info.attack >= 120) {
+      return "defense-heavy";
+    }
+    if (info.attack - info.defense >= 120) {
+      return "attack-heavy";
+    }
+    return "balanced";
+  }
+
+  private attackContinuity(info?: ActivityInfo, speedInfo?: SpeedInfo): AttackContinuity {
+    if (!info) {
+      return "unknown";
+    }
+    if (
+      (speedInfo?.ownThreatmateCandidates || 0) > 0 ||
+      (speedInfo?.ownForcedThreatmateCandidates || 0) > 0 ||
+      info.attackPieceCount >= 3
+    ) {
+      return "strong";
+    }
+    if (
+      info.attackPieceCount >= 2 ||
+      info.handDropAttackTargets >= 2 ||
+      (speedInfo?.ownDropThreatmateCandidates || 0) > 0
+    ) {
+      return "normal";
+    }
+    if (info.attackPieceCount === 1 || info.handDropAttackTargets === 1) {
+      return "thin";
+    }
+    return "none";
+  }
+
   private buildItem(
     factor: ThinkingGuideFactor,
     analysis: FactorAnalysis,
@@ -1540,6 +2417,37 @@ export class ThinkingGuideAnalyzer {
         return [normalized.file >= 7 ? "左の桂馬" : "右の桂馬"];
       })
       .sort();
+  }
+
+  private idlePieceTexts(position: ImmutablePosition, color: Color): string[] {
+    const idle = [...this.idleKnightTexts(position, color)];
+    const ownKing = position.board.findKing(color);
+    const opponentKing = position.board.findKing(reverseColor(color));
+    if (!ownKing || !opponentKing) {
+      return idle;
+    }
+    for (const square of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(square);
+      if (
+        piece?.color !== color ||
+        piece.type === PieceType.KING ||
+        piece.type === PieceType.PAWN ||
+        this.isPromoted(piece.type)
+      ) {
+        continue;
+      }
+      const pieceName = displayPieceName(piece.type);
+      if (piece.type === PieceType.KNIGHT && idle.some((text) => text.includes(pieceName))) {
+        continue;
+      }
+      const distanceToOwnKing = this.distance(square, ownKing);
+      const distanceToOpponentKing = this.distance(square, opponentKing);
+      const mobility = this.countLegalMovesFrom(position, color, square);
+      if (distanceToOwnKing >= 4 && distanceToOpponentKing >= 4 && mobility <= 2) {
+        idle.push(`${pieceName}(${square.file}${square.rank})`);
+      }
+    }
+    return [...new Set(idle)].slice(0, 4).sort();
   }
 
   private rookBlockText(position: ImmutablePosition, color: Color): string | undefined {
@@ -2296,6 +3204,96 @@ function statusFromScore(score: number): ThinkingGuideSideStatus {
     return "bad";
   }
   return "neutral";
+}
+
+function signalLevelText(level: SafetySignalLevel): string {
+  switch (level) {
+    case "high":
+      return "高い";
+    case "medium":
+      return "中";
+    case "low":
+      return "低い";
+    case "unknown":
+      return "不明";
+  }
+}
+
+function escapeLevelText(level: EscapeSignalLevel): string {
+  switch (level) {
+    case "wide":
+      return "広い";
+    case "normal":
+      return "普通";
+    case "narrow":
+      return "狭い";
+    case "unknown":
+      return "不明";
+  }
+}
+
+function distanceLevelText(level: DistanceSignalLevel): string {
+  switch (level) {
+    case "far":
+      return "遠い";
+    case "normal":
+      return "普通";
+    case "near":
+      return "近い";
+    case "unknown":
+      return "不明";
+  }
+}
+
+function signalLevelScore(level: SafetySignalLevel): number {
+  switch (level) {
+    case "high":
+      return 2;
+    case "medium":
+      return 1;
+    case "low":
+      return -1;
+    case "unknown":
+      return 0;
+  }
+}
+
+function escapeLevelScore(level: EscapeSignalLevel): number {
+  switch (level) {
+    case "wide":
+      return 2;
+    case "normal":
+      return 1;
+    case "narrow":
+      return -1;
+    case "unknown":
+      return 0;
+  }
+}
+
+function distanceLevelScore(level: DistanceSignalLevel): number {
+  switch (level) {
+    case "far":
+      return 2;
+    case "normal":
+      return 1;
+    case "near":
+      return -1;
+    case "unknown":
+      return 0;
+  }
+}
+
+function dangerLevelPenalty(level: DangerSignalLevel): number {
+  switch (level) {
+    case "confirmed":
+      return 4;
+    case "likely":
+      return 2;
+    case "low":
+    case "unknown":
+      return 0;
+  }
 }
 
 function phaseName(phase: ThinkingGuidePhase): string {

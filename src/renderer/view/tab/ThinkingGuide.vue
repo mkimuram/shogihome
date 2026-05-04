@@ -60,8 +60,51 @@
       </div>
 
       <div class="advice-section">
-        <div class="advice-title">💡 {{ t.overallStrategy }}</div>
-        <div class="advice-text">{{ guide.advice }}</div>
+        <div class="advice-title">{{ t.overallStrategy }}</div>
+        <div class="advice-meta">
+          <span class="advice-category">
+            {{ t.thinkingGuideAdviceCategories[guide.advice.category] }}
+          </span>
+          <span class="advice-confidence">
+            {{ t.thinkingGuideAdviceConfidence[guide.advice.confidence] }}
+          </span>
+        </div>
+        <div v-if="policyReasonItems.length !== 0" class="reason-factor-list">
+          <span
+            v-for="item in policyReasonItems"
+            :key="item.factor"
+            class="reason-factor-chip"
+            :class="item.advantageClass"
+          >
+            <span class="reason-factor-label">{{ item.label }}</span>
+            <span class="reason-factor-value">{{ item.value }}</span>
+          </span>
+        </div>
+        <div v-if="guide.policy.engineReference" class="engine-reference">
+          <span class="engine-reference-label">参考読み筋</span>
+          <span>{{ guide.policy.engineReference }}</span>
+        </div>
+        <div class="advice-text">{{ guide.advice.summary }}</div>
+        <div class="advice-block">
+          <div class="advice-block-title">{{ t.thinkingGuideAdviceReasons }}</div>
+          <ul class="advice-list">
+            <li v-for="reason in guide.advice.reasons" :key="reason">{{ reason }}</li>
+          </ul>
+        </div>
+        <div class="advice-block">
+          <div class="advice-block-title">{{ t.thinkingGuideAdviceNextFocus }}</div>
+          <div class="focus-list">
+            <span v-for="focus in guide.advice.nextFocus" :key="focus" class="focus-item">
+              {{ focus }}
+            </span>
+          </div>
+        </div>
+        <div v-if="guide.advice.cautions.length !== 0" class="advice-block caution-block">
+          <div class="advice-block-title">{{ t.thinkingGuideAdviceCautions }}</div>
+          <ul class="advice-list">
+            <li v-for="caution in guide.advice.cautions" :key="caution">{{ caution }}</li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>
@@ -74,6 +117,7 @@ import type {
   ThinkingGuideComparison,
   ThinkingGuideContext,
   ThinkingGuideEngineLine,
+  ThinkingGuideItem,
   ThinkingGuideSideStatus,
 } from "@/renderer/helpers/thinking_guide.js";
 import type {
@@ -148,6 +192,12 @@ const selectedItem = computed(() => {
   return selected.value === null
     ? undefined
     : guide.value.items.find((item) => item.factor === selected.value);
+});
+
+const policyReasonItems = computed(() => {
+  return guide.value.policy.reasonFactors
+    .map((factor) => guide.value.items.find((item) => item.factor === factor))
+    .filter((item): item is ThinkingGuideItem => item !== undefined);
 });
 
 function monitorInfoToEngineLine(sourceLabel: string, info: USIInfo): ThinkingGuideEngineLine {
@@ -461,9 +511,100 @@ function statusScore(status: ThinkingGuideSideStatus): number {
   font-weight: bold;
   margin-bottom: 5px;
 }
+.advice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.advice-category,
+.advice-confidence,
+.focus-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 0.8em;
+  line-height: 1.3;
+}
+.advice-category {
+  color: #ffffff;
+  background-color: #0277bd;
+}
+.advice-confidence,
+.focus-item {
+  color: #01579b;
+  background-color: rgba(1, 87, 155, 0.12);
+  border: 1px solid rgba(1, 87, 155, 0.2);
+}
+.reason-factor-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.reason-factor-chip {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  min-height: 24px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(1, 87, 155, 0.22);
+  background-color: rgba(255, 255, 255, 0.45);
+  font-size: 0.78em;
+  line-height: 1.3;
+}
+.reason-factor-label {
+  font-weight: bold;
+  margin-right: 5px;
+}
+.reason-factor-value {
+  min-width: 0;
+}
+.engine-reference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background-color: rgba(1, 87, 155, 0.08);
+  border: 1px solid rgba(1, 87, 155, 0.16);
+  font-size: 0.8em;
+  line-height: 1.35;
+}
+.engine-reference-label {
+  font-weight: bold;
+}
 .advice-text {
   font-size: 0.9em;
   line-height: 1.5;
-  white-space: pre-wrap;
+  margin-bottom: 8px;
+}
+.advice-block {
+  margin-top: 8px;
+}
+.advice-block-title {
+  font-size: 0.8em;
+  font-weight: bold;
+  margin-bottom: 3px;
+}
+.advice-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85em;
+  line-height: 1.45;
+}
+.focus-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.caution-block {
+  color: #8a4b00;
 }
 </style>

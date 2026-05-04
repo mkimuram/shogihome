@@ -373,6 +373,22 @@ export const zh_tw: Texts = {
     speed: (score: number, evidence: string) =>
       `王手、王手候補、玉の逃げ道、自玉の危険度を見ています。現在の差は ${score} 点です。${evidence}`, // TODO: Translate
   },
+  thinkingGuideAdviceCategories: {
+    force: "急ぐ", // TODO: Translate
+    slow: "ゆっくり", // TODO: Translate
+    defend: "受ける", // TODO: Translate
+    prepare: "整える", // TODO: Translate
+    counter: "反撃を狙う", // TODO: Translate
+    "avoid-race": "速度勝負を避ける", // TODO: Translate
+  },
+  thinkingGuideAdviceConfidence: {
+    confirmed: "確認済み", // TODO: Translate
+    likely: "有力", // TODO: Translate
+    tentative: "要確認", // TODO: Translate
+  },
+  thinkingGuideAdviceReasons: "理由", // TODO: Translate
+  thinkingGuideAdviceNextFocus: "次に見る場所", // TODO: Translate
+  thinkingGuideAdviceCautions: "注意", // TODO: Translate
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
     `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`, // TODO: Translate
   thinkingGuideSample: {

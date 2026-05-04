@@ -390,6 +390,22 @@ export const ja: Texts = {
             : "速度差はまだ小さい状態です。無理に決めに行かず、形勢を整えます。"
       }`,
   },
+  thinkingGuideAdviceCategories: {
+    force: "急ぐ",
+    slow: "ゆっくり",
+    defend: "受ける",
+    prepare: "整える",
+    counter: "反撃を狙う",
+    "avoid-race": "速度勝負を避ける",
+  },
+  thinkingGuideAdviceConfidence: {
+    confirmed: "確認済み",
+    likely: "有力",
+    tentative: "要確認",
+  },
+  thinkingGuideAdviceReasons: "理由",
+  thinkingGuideAdviceNextFocus: "次に見る場所",
+  thinkingGuideAdviceCautions: "注意",
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
     `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`,
   thinkingGuideSample: {

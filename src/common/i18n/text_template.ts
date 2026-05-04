@@ -355,6 +355,22 @@ export type Texts = {
     safety: (score: number, evidence: string) => string;
     speed: (score: number, evidence: string) => string;
   };
+  thinkingGuideAdviceCategories: {
+    force: string;
+    slow: string;
+    defend: string;
+    prepare: string;
+    counter: string;
+    "avoid-race": string;
+  };
+  thinkingGuideAdviceConfidence: {
+    confirmed: string;
+    likely: string;
+    tentative: string;
+  };
+  thinkingGuideAdviceReasons: string;
+  thinkingGuideAdviceNextFocus: string;
+  thinkingGuideAdviceCautions: string;
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) => string;
   thinkingGuideSample: {
     phaseName: string;
