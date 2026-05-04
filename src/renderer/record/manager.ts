@@ -65,6 +65,13 @@ export type SearchInfo = {
   pv?: Move[];
 };
 
+export type ThinkingGuideMateSearchInfo = {
+  engineName?: string;
+  mate?: number; // 先手勝ちの場合に正の値、後手勝ちの場合に負の値
+  noMate?: boolean;
+  pv?: Move[];
+};
+
 export type RecordCustomData = {
   playerSearchInfo?: SearchInfo;
   opponentSearchInfo?: SearchInfo;
@@ -72,6 +79,7 @@ export type RecordCustomData = {
   researchInfo2?: SearchInfo;
   researchInfo3?: SearchInfo;
   researchInfo4?: SearchInfo;
+  thinkingGuideMateSearchInfo?: ThinkingGuideMateSearchInfo;
 };
 
 type replaceRecordOption = {
@@ -834,6 +842,13 @@ export class RecordManager {
         }
         break;
     }
+    this._record.current.customData = data;
+    this.onUpdateCustomData();
+  }
+
+  updateThinkingGuideMateSearchInfo(searchInfo: ThinkingGuideMateSearchInfo): void {
+    const data = (this.record.current.customData || {}) as RecordCustomData;
+    data.thinkingGuideMateSearchInfo = searchInfo;
     this._record.current.customData = data;
     this.onUpdateCustomData();
   }

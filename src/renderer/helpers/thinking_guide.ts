@@ -6,6 +6,7 @@ import {
   Move,
   PieceType,
   Square,
+  formatMove,
   handPieceTypes,
   reverseColor,
   unpromotedPieceType,
@@ -49,6 +50,23 @@ export type ThinkingGuideData = {
   advice: string;
 };
 
+export type ThinkingGuideEngineLine = {
+  sourceLabel?: string;
+  depth?: number;
+  nodes?: number;
+  score?: number;
+  scoreMate?: number;
+  noMate?: boolean;
+  lowerBound?: boolean;
+  upperBound?: boolean;
+  pv?: Move[];
+  usiPV?: string[];
+};
+
+export type ThinkingGuideContext = {
+  engineLines?: ThinkingGuideEngineLine[];
+};
+
 type FactorAnalysis = {
   score: number;
   evidence: string;
@@ -90,6 +108,18 @@ type SpeedInfo = {
   ownKingPressure: number;
   opponentKingPressure: number;
   forcingCheckCandidates: number;
+  engine?: EngineSpeedInfo;
+};
+type EngineSpeedInfo = {
+  sourceLabel?: string;
+  depth?: number;
+  score?: number;
+  scoreMate?: number;
+  noMate?: boolean;
+  lowerBound?: boolean;
+  upperBound?: boolean;
+  firstMoveText?: string;
+  firstMoveGivesCheck?: boolean;
 };
 
 const pieceValues: Record<PieceType, number> = {
@@ -131,11 +161,11 @@ const phasePriorities: Record<ThinkingGuidePhase, ThinkingGuideFactor[]> = {
 };
 
 export class ThinkingGuideAnalyzer {
-  analyze(record: ImmutableRecord): ThinkingGuideData {
+  analyze(record: ImmutableRecord, context: ThinkingGuideContext = {}): ThinkingGuideData {
     const position = record.position;
     const color = position.color;
     const phase = this.detectPhase(record);
-    const analyses = this.analyzeFactors(position, color);
+    const analyses = this.analyzeFactors(position, color, context);
     const priorityMap = this.buildPriorityMap(phase);
     const items = [
       ThinkingGuideFactor.MATERIAL,
@@ -190,13 +220,17 @@ export class ThinkingGuideAnalyzer {
     return ThinkingGuidePhase.OPENING;
   }
 
-  private analyzeFactors(position: ImmutablePosition, color: Color): FactorAnalyses {
+  private analyzeFactors(
+    position: ImmutablePosition,
+    color: Color,
+    context: ThinkingGuideContext,
+  ): FactorAnalyses {
     const opponent = reverseColor(color);
     return {
       [ThinkingGuideFactor.MATERIAL]: this.analyzeMaterial(position, color, opponent),
       [ThinkingGuideFactor.ACTIVITY]: this.analyzeActivity(position, color, opponent),
       [ThinkingGuideFactor.SAFETY]: this.analyzeKingSafety(position, color, opponent),
-      [ThinkingGuideFactor.SPEED]: this.analyzeSpeed(position, color, opponent),
+      [ThinkingGuideFactor.SPEED]: this.analyzeSpeed(position, color, opponent, context),
     };
   }
 
@@ -240,8 +274,13 @@ export class ThinkingGuideAnalyzer {
     };
   }
 
-  private analyzeSpeed(position: ImmutablePosition, color: Color, opponent: Color): FactorAnalysis {
-    const info = this.speedInfo(position, color, opponent);
+  private analyzeSpeed(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+    context: ThinkingGuideContext,
+  ): FactorAnalysis {
+    const info = this.speedInfo(position, color, opponent, context);
     const score = this.speedScore(info);
     return {
       score,
@@ -494,6 +533,9 @@ export class ThinkingGuideAnalyzer {
   }
 
   private speedScore(info: SpeedInfo): number {
+    if (info.engine?.scoreMate !== undefined) {
+      return info.engine.scoreMate > 0 ? 900 : -900;
+    }
     if (info.ownChecked) {
       return -450;
     }
@@ -512,7 +554,8 @@ export class ThinkingGuideAnalyzer {
     const forcingChecks = info.forcingCheckCandidates * 25;
     const checkCandidateDiff =
       Math.max(-3, Math.min(3, info.ownCheckCandidates - info.opponentCheckCandidates)) * 12;
-    return attackPressure + escapePressure + forcingChecks + checkCandidateDiff;
+    const enginePVBonus = info.engine?.firstMoveGivesCheck ? 60 : 0;
+    return attackPressure + escapePressure + forcingChecks + checkCandidateDiff + enginePVBonus;
   }
 
   private safetyEvidence(own: CastleInfo, enemy: CastleInfo): string[] {
@@ -570,6 +613,9 @@ export class ThinkingGuideAnalyzer {
 
   private speedEvidence(info: SpeedInfo): string[] {
     const evidence: string[] = [];
+    if (info.engine) {
+      evidence.push(...this.engineSpeedEvidence(info.engine));
+    }
     if (info.ownChecked) {
       evidence.push("自玉に王手がかかっているため、まず王手を解消する必要があります。");
     } else if (info.opponentChecked) {
@@ -594,8 +640,16 @@ export class ThinkingGuideAnalyzer {
         `相手の応手が少ない王手候補は${info.forcingCheckCandidates}手あり、攻めを継続できる可能性があります。`,
       );
     }
-    if (info.ownMateInOneCandidates === 0 && info.opponentMateInOneCandidates === 0) {
-      evidence.push("詰み探索結果は未接続なので、王手候補だけでは速度優勢と断定しません。");
+    if (
+      info.ownMateInOneCandidates === 0 &&
+      info.opponentMateInOneCandidates === 0 &&
+      info.engine?.scoreMate === undefined
+    ) {
+      evidence.push(
+        info.engine
+          ? "USI解析は接続済みですが、短手数の詰みはまだ確認できていません。王手候補だけでは速度優勢と断定しません。"
+          : "USI解析が未接続なので、王手候補だけでは速度優勢と断定しません。",
+      );
     }
     if (info.opponentCheckCandidates >= 2 && info.ownEscapeCount <= 1) {
       evidence.push("自玉は王手候補が多く逃げ道も少ないため、受けを確認したい形です。");
@@ -619,7 +673,12 @@ export class ThinkingGuideAnalyzer {
     return evidence;
   }
 
-  private speedInfo(position: ImmutablePosition, color: Color, opponent: Color): SpeedInfo {
+  private speedInfo(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+    context: ThinkingGuideContext,
+  ): SpeedInfo {
     return {
       ownChecked: position.board.isChecked(color),
       opponentChecked: position.board.isChecked(opponent),
@@ -632,7 +691,101 @@ export class ThinkingGuideAnalyzer {
       ownKingPressure: this.kingPressure(position, color),
       opponentKingPressure: this.kingPressure(position, opponent),
       forcingCheckCandidates: this.countForcingCheckCandidates(position, color),
+      engine: this.engineSpeedInfo(position, context),
     };
+  }
+
+  private engineSpeedInfo(
+    position: ImmutablePosition,
+    context: ThinkingGuideContext,
+  ): EngineSpeedInfo | undefined {
+    const line = this.primaryEngineLine(context);
+    if (!line) {
+      return undefined;
+    }
+    const firstMove = this.engineFirstMove(position, line);
+    return {
+      sourceLabel: line.sourceLabel,
+      depth: line.depth,
+      score: line.score,
+      scoreMate: line.scoreMate,
+      noMate: line.noMate,
+      lowerBound: line.lowerBound,
+      upperBound: line.upperBound,
+      firstMoveText: firstMove ? formatMove(position, firstMove) : undefined,
+      firstMoveGivesCheck: firstMove ? this.givesCheck(position, firstMove) : undefined,
+    };
+  }
+
+  private primaryEngineLine(context: ThinkingGuideContext): ThinkingGuideEngineLine | undefined {
+    const lines = context.engineLines?.filter(
+      (line) =>
+        line.score !== undefined ||
+        line.scoreMate !== undefined ||
+        line.noMate ||
+        line.pv?.length ||
+        line.usiPV?.length,
+    );
+    if (!lines?.length) {
+      return undefined;
+    }
+    return [...lines].sort((a, b) => {
+      const matePriority =
+        (b.scoreMate !== undefined ? 1 : 0) - (a.scoreMate !== undefined ? 1 : 0);
+      if (matePriority !== 0) {
+        return matePriority;
+      }
+      const noMatePriority = (b.noMate ? 1 : 0) - (a.noMate ? 1 : 0);
+      if (noMatePriority !== 0) {
+        return noMatePriority;
+      }
+      return (b.depth || 0) - (a.depth || 0);
+    })[0];
+  }
+
+  private engineFirstMove(
+    position: ImmutablePosition,
+    line: ThinkingGuideEngineLine,
+  ): Move | undefined {
+    const move = line.pv?.[0];
+    if (move) {
+      return move;
+    }
+    const usi = line.usiPV?.[0];
+    return usi ? position.createMoveByUSI(usi) || undefined : undefined;
+  }
+
+  private engineSpeedEvidence(info: EngineSpeedInfo): string[] {
+    const evidence: string[] = [];
+    const source = info.sourceLabel || "USI解析";
+    const depth = info.depth !== undefined ? `深さ${info.depth}の` : "";
+    if (info.scoreMate !== undefined) {
+      const ply = Math.abs(info.scoreMate);
+      evidence.push(
+        info.scoreMate > 0
+          ? `${source}の${depth}詰み情報では、手番側に${ply}手詰みがあります。`
+          : `${source}の${depth}詰み情報では、手番側の玉に${ply}手詰みが見えています。`,
+      );
+    } else if (info.noMate) {
+      evidence.push(
+        `${source}の詰み探索では、手番側からの詰みは見つかっていません。王手候補は攻めの手掛かりとして扱い、速度優勢とは断定しません。`,
+      );
+    } else if (info.score !== undefined) {
+      const bound = info.lowerBound ? "以上" : info.upperBound ? "以下" : "";
+      evidence.push(
+        `${source}の評価値は手番側から見て${info.score}${bound}です。評価値だけで速度を決めず、読み筋と王手候補も合わせて見ます。`,
+      );
+    }
+    if (info.firstMoveText) {
+      evidence.push(
+        `${source}の読み筋の初手は${info.firstMoveText}です。${
+          info.firstMoveGivesCheck
+            ? "王手なので速度評価に少し加点しています。"
+            : "王手以外の手なので、詰めろや攻防の意味を確認します。"
+        }`,
+      );
+    }
+    return evidence;
   }
 
   private kingPressure(position: ImmutablePosition, color: Color): number {

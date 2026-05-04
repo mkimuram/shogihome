@@ -111,4 +111,48 @@ describe("ThinkingGuideAnalyzer", () => {
       "王手を解消",
     );
   });
+
+  it("uses USI mate score as confirmed speed information", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      engineLines: [{ sourceLabel: "テストエンジン", depth: 12, scoreMate: 5 }],
+    });
+    const speed = guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED);
+
+    expect(speed?.value).toBe("大幅有利");
+    expect(speed?.detail).toContain("テストエンジン");
+    expect(speed?.detail).toContain("5手詰み");
+    expect(speed?.detail).not.toContain("詰み探索結果は未接続");
+  });
+
+  it("uses persisted go mate no-mate result as connected speed information", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      engineLines: [{ sourceLabel: "思考ガイド詰み探索", noMate: true }],
+    });
+    const detail = guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.detail;
+
+    expect(detail).toContain("思考ガイド詰み探索");
+    expect(detail).toContain("詰みは見つかっていません");
+    expect(detail).toContain("USI解析は接続済み");
+    expect(detail).not.toContain("USI解析が未接続");
+  });
+
+  it("explains engine evaluation and PV first move without deciding only by score", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      engineLines: [{ sourceLabel: "テストエンジン", depth: 10, score: 320, usiPV: ["7g7f"] }],
+    });
+    const detail = guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED)?.detail;
+
+    expect(detail).toContain("評価値は手番側から見て320");
+    expect(detail).toContain("読み筋の初手");
+    expect(detail).toContain("評価値だけで速度を決めず");
+    expect(detail).toContain("USI解析は接続済み");
+    expect(detail).not.toContain("USI解析が未接続");
+    expect(detail).not.toContain("詰み探索結果は未接続");
+  });
 });

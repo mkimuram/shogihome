@@ -165,6 +165,7 @@ class Store {
   private csaGameManager = new CSAGameManager(this.recordManager, this.blackClock, this.whiteClock);
   private analysisManager = new AnalysisManager(this.recordManager);
   private mateSearchManager = new MateSearchManager();
+  private mateSearchEngineName?: string;
   private _researchState = ResearchState.IDLE;
   private researchManager = new ResearchManager();
   private _reactive: UnwrapNestedRefs<Store>;
@@ -954,7 +955,8 @@ class Store {
           appSettings.tab !== Tab.PV &&
           appSettings.tab !== Tab.CHART &&
           appSettings.tab !== Tab.PERCENTAGE_CHART &&
-          appSettings.tab !== Tab.MONITOR
+          appSettings.tab !== Tab.MONITOR &&
+          appSettings.tab !== Tab.THINKING_GUIDE
         ) {
           useAppSettings().updateAppSettings({ tab: Tab.PV });
         }
@@ -1017,15 +1019,21 @@ class Store {
     useBusyState().retain();
     if (!mateSearchSettings.usi) {
       useErrorStore().add(new Error(t.engineNotSelected));
+      useBusyState().release();
       return;
     }
+    this.mateSearchEngineName = mateSearchSettings.usi.name;
     api
       .saveMateSearchSettings(mateSearchSettings)
       .then(() => this.mateSearchManager.start(mateSearchSettings, this.recordManager.record))
       .then(() => {
         this._appState = AppState.MATE_SEARCH;
         const appSettings = useAppSettings();
-        if (appSettings.tab !== Tab.SEARCH && appSettings.tab !== Tab.PV) {
+        if (
+          appSettings.tab !== Tab.SEARCH &&
+          appSettings.tab !== Tab.PV &&
+          appSettings.tab !== Tab.THINKING_GUIDE
+        ) {
           useAppSettings().updateAppSettings({ tab: Tab.SEARCH });
         }
       })
@@ -1042,6 +1050,7 @@ class Store {
       return;
     }
     this.mateSearchManager.close();
+    this.mateSearchEngineName = undefined;
     this._appState = AppState.NORMAL;
   }
 
@@ -1051,6 +1060,12 @@ class Store {
     }
     this._appState = AppState.NORMAL;
     const position = this.recordManager.record.position;
+    this.recordManager.updateThinkingGuideMateSearchInfo({
+      engineName: this.mateSearchEngineName,
+      mate: moves.length * (position.color === Color.BLACK ? 1 : -1),
+      pv: moves,
+    });
+    this.mateSearchEngineName = undefined;
     this.showConfirmation({
       message: t.mateInNPlyDoYouWantToDisplay(moves.length),
       onOk: () => {
@@ -1068,6 +1083,7 @@ class Store {
       return;
     }
     useErrorStore().add(new Error(t.thisEngineNotSupportsMateSearch));
+    this.mateSearchEngineName = undefined;
     this._appState = AppState.NORMAL;
   }
 
@@ -1075,6 +1091,11 @@ class Store {
     if (this.appState !== AppState.MATE_SEARCH) {
       return;
     }
+    this.recordManager.updateThinkingGuideMateSearchInfo({
+      engineName: this.mateSearchEngineName,
+      noMate: true,
+    });
+    this.mateSearchEngineName = undefined;
     useMessageStore().enqueue({ text: t.noMateFound });
     this._appState = AppState.NORMAL;
   }
@@ -1083,6 +1104,7 @@ class Store {
     if (this.appState !== AppState.MATE_SEARCH) {
       return;
     }
+    this.mateSearchEngineName = undefined;
     useErrorStore().add(e);
     this._appState = AppState.NORMAL;
   }
