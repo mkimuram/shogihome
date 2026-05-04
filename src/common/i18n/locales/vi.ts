@@ -348,6 +348,36 @@ export const vi: Texts = {
   thinkingGuide: "思考ガイド", // TODO: Translate
   reasonForJudgment: (label: string) => `${label}の判断根拠`, // TODO: Translate
   overallStrategy: "大局的な指し方針", // TODO: Translate
+  thinkingGuidePhases: {
+    opening: "序盤（準備の段階）", // TODO: Translate
+    middlegame: "中盤（戦いの段階）", // TODO: Translate
+    endgame: "終盤（速度勝負の段階）", // TODO: Translate
+  },
+  thinkingGuideFactors: {
+    material: "駒の損得", // TODO: Translate
+    activity: "駒の働き", // TODO: Translate
+    safety: "玉の堅さ", // TODO: Translate
+    speed: "手番・速度", // TODO: Translate
+  },
+  thinkingGuideAdvantage: {
+    "very-good": "大幅有利", // TODO: Translate
+    good: "有利", // TODO: Translate
+    even: "互角", // TODO: Translate
+    bad: "やや不利", // TODO: Translate
+    "very-bad": "大幅不利", // TODO: Translate
+  },
+  thinkingGuideDetails: {
+    material: (score: number) =>
+      `盤上と持ち駒の戦力差を簡易計算しています。現在の差は ${score} 点で、正の値なら手番側が駒得です。`, // TODO: Translate
+    activity: (score: number) =>
+      `成駒、敵陣に入った駒、相手玉へ近い攻め駒を中心に働きを見ています。現在の差は ${score} 点です。`, // TODO: Translate
+    safety: (score: number) =>
+      `玉の近くにいる金銀と、玉周辺へ届いている相手の利きを比較しています。現在の差は ${score} 点です。`, // TODO: Translate
+    speed: (score: number) =>
+      `王手の有無と相手玉周辺への利きを見て、攻めの速度を簡易判定しています。現在の差は ${score} 点です。`, // TODO: Translate
+  },
+  thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
+    `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`, // TODO: Translate
   thinkingGuideSample: {
     phaseName: "中盤（戦いの段階）", // TODO: Translate
     items: [

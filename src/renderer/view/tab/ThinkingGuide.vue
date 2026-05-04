@@ -1,15 +1,15 @@
 <template>
   <div class="full column root">
     <div class="full column main">
-      <div class="phase-header">{{ t.phase }}: {{ dummyData.phaseName }}</div>
+      <div class="phase-header">{{ t.phase }}: {{ guide.phaseName }}</div>
 
       <div class="status-grid">
         <div
-          v-for="(item, index) in dummyData.items"
-          :key="index"
+          v-for="item in guide.items"
+          :key="item.factor"
           class="status-item"
-          :class="[item.priorityClass, item.advantageClass, { selected: selected === index }]"
-          @click="selected = selected === index ? null : index"
+          :class="[item.priorityClass, item.advantageClass, { selected: selected === item.factor }]"
+          @click="selected = selected === item.factor ? null : item.factor"
         >
           <div class="status-label">
             <span>{{ item.label }}</span>
@@ -26,7 +26,7 @@
 
       <div class="advice-section">
         <div class="advice-title">💡 {{ t.overallStrategy }}</div>
-        <div class="advice-text">{{ dummyData.advice }}</div>
+        <div class="advice-text">{{ guide.advice }}</div>
       </div>
     </div>
   </div>
@@ -34,13 +34,19 @@
 
 <script setup lang="ts">
 import { t } from "@/common/i18n";
+import { ThinkingGuideAnalyzer, ThinkingGuideFactor } from "@/renderer/helpers/thinking_guide.js";
+import { useStore } from "@/renderer/store";
 import { computed, ref } from "vue";
 
-const selected = ref<number | null>(null);
-const dummyData = computed(() => t.thinkingGuideSample);
+const store = useStore();
+const analyzer = new ThinkingGuideAnalyzer();
+const selected = ref<ThinkingGuideFactor | null>(null);
+const guide = computed(() => analyzer.analyze(store.record));
 
 const selectedItem = computed(() => {
-  return selected.value === null ? undefined : dummyData.value.items[selected.value];
+  return selected.value === null
+    ? undefined
+    : guide.value.items.find((item) => item.factor === selected.value);
 });
 </script>
 

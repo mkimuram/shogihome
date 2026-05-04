@@ -338,6 +338,60 @@ export const en: Texts = {
   thinkingGuide: "Thinking Guide",
   reasonForJudgment: (label: string) => `Reason for judgment of ${label}`,
   overallStrategy: "Overall Strategy",
+  thinkingGuidePhases: {
+    opening: "Opening (preparation phase)",
+    middlegame: "Middlegame (fighting phase)",
+    endgame: "Endgame (speed race phase)",
+  },
+  thinkingGuideFactors: {
+    material: "Material balance",
+    activity: "Piece activity",
+    safety: "King safety",
+    speed: "Tempo and speed",
+  },
+  thinkingGuideAdvantage: {
+    "very-good": "Large advantage",
+    good: "Advantage",
+    even: "Even",
+    bad: "Slightly worse",
+    "very-bad": "Large disadvantage",
+  },
+  thinkingGuideDetails: {
+    material: (score: number) =>
+      `This compares the rough value of pieces on the board and in hand. The current gap is ${score} points. ${
+        score > 0
+          ? "The side to move is ahead in material, so preserving that lead is more important than forcing exchanges too quickly."
+          : score < 0
+            ? "The side to move is behind in material, so activity or speed needs to compensate for simple exchanges."
+            : "Material is roughly even, so the other factors can drive the decision."
+      }`,
+    activity: (score: number) =>
+      `This checks promoted pieces, pieces in the enemy camp, and attacking pieces near the opponent's king. The current gap is ${score} points. ${
+        score > 0
+          ? "Your attacking pieces are pointed toward the opponent's king, so keep that activity intact."
+          : score < 0
+            ? "You are behind in activity, so look for moves that activate idle pieces or create promotions."
+            : "Piece activity is balanced. Look for the next piece that can be improved."
+      }`,
+    safety: (score: number) =>
+      `This compares golds and silvers near the king with opponent attacks around the king. The current gap is ${score} points. ${
+        score > 0
+          ? "Your king has enough safety to keep attacking."
+          : score < 0
+            ? "Your king has weaknesses nearby, so consider defense or reinforcement first."
+            : "King safety is roughly even. Keep a shape that will not collapse when the fight starts."
+      }`,
+    speed: (score: number) =>
+      `This uses checks and attacks near the opponent's king as a simple speed estimate. The current gap is ${score} points. ${
+        score > 0
+          ? "You may be able to reach the opponent's king first, which matters most in the endgame."
+          : score < 0
+            ? "You are behind in speed, so include defensive moves instead of relying only on an attacking race."
+            : "The speed gap is still small. Improve the position before trying to finish the attack."
+      }`,
+  },
+  thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
+    `This is currently the ${phase}. In this phase, check ${primaryFactor} first.\n\nThe current judgment is ${primaryValue}. Keep the good factors intact, and if a weak factor stands out, avoid rushing the attack and improve that weakness first.`,
   thinkingGuideSample: {
     phaseName: "Middlegame (fighting phase)",
     items: [

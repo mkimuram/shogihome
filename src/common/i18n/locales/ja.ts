@@ -338,6 +338,60 @@ export const ja: Texts = {
   thinkingGuide: "思考ガイド",
   reasonForJudgment: (label: string) => `【${label}の判断根拠】`,
   overallStrategy: "大局的な指し方針",
+  thinkingGuidePhases: {
+    opening: "序盤（準備の段階）",
+    middlegame: "中盤（戦いの段階）",
+    endgame: "終盤（速度勝負の段階）",
+  },
+  thinkingGuideFactors: {
+    material: "駒の損得",
+    activity: "駒の働き",
+    safety: "玉の堅さ",
+    speed: "手番・速度",
+  },
+  thinkingGuideAdvantage: {
+    "very-good": "大幅有利",
+    good: "有利",
+    even: "互角",
+    bad: "やや不利",
+    "very-bad": "大幅不利",
+  },
+  thinkingGuideDetails: {
+    material: (score: number) =>
+      `盤上と持ち駒の戦力差を簡易計算しています。現在の差は ${score} 点です。${
+        score > 0
+          ? "手番側が駒得なので、交換を急ぎすぎず戦力差を保つ方針が有効です。"
+          : score < 0
+            ? "手番側が駒損なので、単純な交換よりも駒の働きや速度で補う必要があります。"
+            : "駒の損得はほぼ互角です。ほかの要素を優先して判断できます。"
+      }`,
+    activity: (score: number) =>
+      `成駒、敵陣に入った駒、相手玉へ近い攻め駒を中心に働きを見ています。現在の差は ${score} 点です。${
+        score > 0
+          ? "攻め駒が相手玉へ向いているため、この働きを消されないように進めます。"
+          : score < 0
+            ? "働きで遅れているため、遊び駒を参加させる手や成りを狙う手を優先します。"
+            : "駒の働きは大きく偏っていません。次に働きを強められる駒を探します。"
+      }`,
+    safety: (score: number) =>
+      `玉の近くにいる金銀と、玉周辺へ届いている相手の利きを比較しています。現在の差は ${score} 点です。${
+        score > 0
+          ? "自玉の安全度に余裕があるため、攻めを継続しやすい状態です。"
+          : score < 0
+            ? "自玉周辺に不安があるため、受けや補強を先に検討します。"
+            : "玉の堅さはほぼ互角です。戦いが始まる前に崩されにくい形を保ちます。"
+      }`,
+    speed: (score: number) =>
+      `王手の有無と相手玉周辺への利きを見て、攻めの速度を簡易判定しています。現在の差は ${score} 点です。${
+        score > 0
+          ? "相手玉へ先に迫れる可能性があります。終盤では特にこの要素を重視します。"
+          : score < 0
+            ? "速度で遅れているため、攻め合いだけでなく受ける手も候補に入れます。"
+            : "速度差はまだ小さい状態です。無理に決めに行かず、形勢を整えます。"
+      }`,
+  },
+  thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
+    `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`,
   thinkingGuideSample: {
     phaseName: "中盤（戦いの段階）",
     items: [

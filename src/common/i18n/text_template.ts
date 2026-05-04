@@ -331,6 +331,31 @@ export type Texts = {
   thinkingGuide: string;
   reasonForJudgment: (label: string) => string;
   overallStrategy: string;
+  thinkingGuidePhases: {
+    opening: string;
+    middlegame: string;
+    endgame: string;
+  };
+  thinkingGuideFactors: {
+    material: string;
+    activity: string;
+    safety: string;
+    speed: string;
+  };
+  thinkingGuideAdvantage: {
+    "very-good": string;
+    good: string;
+    even: string;
+    bad: string;
+    "very-bad": string;
+  };
+  thinkingGuideDetails: {
+    material: (score: number) => string;
+    activity: (score: number) => string;
+    safety: (score: number) => string;
+    speed: (score: number) => string;
+  };
+  thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) => string;
   thinkingGuideSample: {
     phaseName: string;
     items: {
