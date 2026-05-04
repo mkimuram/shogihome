@@ -2,222 +2,475 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <title>思考ガイド モックアップ v2</title>
+    <title>思考ガイド モックアップ v4</title>
     <style>
       body {
         font-family:
           "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
-        background-color: #f0f0f0;
+        background-color: #f3f4f6;
+        color: #24292f;
         padding: 20px;
-        color: #333;
       }
+
       .tab-content {
-        background-color: #fff;
-        border: 1px solid #ccc;
-        width: 450px;
-        padding: 20px;
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        width: 820px;
+        max-width: calc(100vw - 40px);
+        background: #fff;
+        border: 1px solid #d0d7de;
         border-radius: 8px;
+        padding: 18px;
+        box-shadow: 0 6px 18px rgba(31, 35, 40, 0.08);
       }
+
       .phase-header {
-        font-size: 1.1em;
-        font-weight: bold;
-        margin-bottom: 20px;
-        padding: 10px;
-        background-color: #f8f9fa;
-        border-radius: 4px;
-        border-left: 5px solid #007bff;
-      }
-      .status-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 15px;
-        margin-bottom: 25px;
-      }
-      .status-item {
-        padding: 12px;
-        border-radius: 6px;
-        cursor: pointer;
-        transition:
-          transform 0.1s,
-          box-shadow 0.1s;
-        position: relative;
-      }
-      .status-item:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-      }
-
-      /* 優先順位別の枠線 */
-      .priority-1 {
-        border: 4px double #333;
-      } /* 最重要: 二重枠 */
-      .priority-2 {
-        border: 2px solid #666;
-      } /* 重要: 一重枠 */
-      .priority-3 {
-        border: 1px dashed #999;
-      } /* 普通: 破線枠 */
-      .priority-4 {
-        border: 1px solid #eee;
-      } /* 低: 薄い枠 */
-
-      /* 有利・不利の背景色 (緑/赤の濃淡) */
-      .advantage-very-good {
-        background-color: #d4edda;
-        color: #155724;
-      } /* 濃い緑 */
-      .advantage-good {
-        background-color: #e2f3e7;
-        color: #1e7e34;
-      } /* 薄い緑 */
-      .advantage-even {
-        background-color: #ffffff;
-        color: #333333;
-      } /* 白（互角） */
-      .advantage-bad {
-        background-color: #f8d7da;
-        color: #721c24;
-      } /* 薄い赤 */
-      .advantage-very-bad {
-        background-color: #f5c6cb;
-        color: #721c24;
-      } /* 濃い赤 */
-
-      .status-label {
-        font-size: 0.75em;
-        font-weight: bold;
-        margin-bottom: 4px;
         display: flex;
         justify-content: space-between;
-      }
-      .priority-label {
-        font-size: 0.8em;
-        background: #eee;
-        padding: 0 4px;
-        border-radius: 3px;
-      }
-      .status-value {
-        font-weight: bold;
-        font-size: 1.1em;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 10px 12px;
+        background-color: #f6f8fa;
+        border-left: 5px solid #0969da;
+        border-radius: 4px;
+        font-weight: 700;
       }
 
-      /* 詳細説明（ポップアップ風） */
-      .details-overlay {
-        display: none;
-        position: absolute;
-        top: 100%;
-        left: 0;
-        width: 100%;
-        background: #333;
-        color: #fff;
-        padding: 10px;
-        border-radius: 4px;
-        font-size: 0.85em;
-        z-index: 10;
-        box-sizing: border-box;
-        margin-top: 5px;
+      .status-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+        margin-bottom: 18px;
       }
-      .status-item:focus .details-overlay,
-      .status-item:hover .details-overlay {
-        display: block;
+
+      .status-card {
+        min-width: 0;
+        padding: 12px;
+        border-radius: 8px;
+        background-color: #fff;
+      }
+
+      .priority-1 {
+        border: 4px double #24292f;
+      }
+
+      .priority-2 {
+        border: 2px solid #57606a;
+      }
+
+      .priority-3 {
+        border: 1px dashed #8c959f;
+      }
+
+      .priority-4 {
+        border: 1px solid #d8dee4;
+      }
+
+      .advantage-good {
+        background-color: #edf7ed;
+      }
+
+      .advantage-even {
+        background-color: #fff;
+      }
+
+      .advantage-warning {
+        background-color: #fff8c5;
+      }
+
+      .advantage-bad {
+        background-color: #ffebe9;
+      }
+
+      .card-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: start;
+        margin-bottom: 9px;
+      }
+
+      .card-title {
+        color: #57606a;
+        font-size: 0.86em;
+        font-weight: 700;
+      }
+
+      .status-summary {
+        font-size: 1.06em;
+        font-weight: 700;
+      }
+
+      .priority-label {
+        color: #57606a;
+        background: rgba(255, 255, 255, 0.78);
+        border: 1px solid #d0d7de;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 0.76em;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .comparison {
+        display: grid;
+        grid-template-columns: 128px 1fr 1fr;
+        overflow: hidden;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.74);
+      }
+
+      .comparison > div {
+        min-width: 0;
+        padding: 7px 8px;
+        border-top: 1px solid #d0d7de;
+      }
+
+      .comparison > div:nth-child(3n + 1),
+      .comparison > div:nth-child(3n + 2) {
+        border-right: 1px solid #d0d7de;
+      }
+
+      .comparison > div:nth-child(-n + 3) {
+        border-top: 0;
+        background: #f6f8fa;
+        color: #57606a;
+        font-size: 0.78em;
+        font-weight: 700;
+      }
+
+      .axis-name {
+        color: #57606a;
+        font-size: 0.8em;
+        font-weight: 700;
+      }
+
+      .side-cell {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.84em;
+        line-height: 1.35;
+      }
+
+      .side-text {
+        min-width: 0;
+      }
+
+      .badge {
+        flex: 0 0 auto;
+        border-radius: 999px;
+        padding: 1px 7px;
+        font-size: 0.72em;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .very-good {
+        color: #0f5323;
+        background: #aceebb;
+      }
+
+      .good {
+        color: #116329;
+        background: #dafbe1;
+      }
+
+      .neutral {
+        color: #57606a;
+        background: #f6f8fa;
+      }
+
+      .thin {
+        color: #7d4e00;
+        background: #fff8c5;
+      }
+
+      .bad {
+        color: #82071e;
+        background: #ffebe9;
+      }
+
+      .very-bad {
+        color: #82071e;
+        background: #ffd7d5;
       }
 
       .advice-section {
-        background-color: #e1f5fe;
-        border-left: 5px solid #0288d1;
-        padding: 15px;
-        border-radius: 4px;
+        background-color: #ddf4ff;
+        border-left: 5px solid #0969da;
+        padding: 13px;
+        border-radius: 5px;
       }
+
       .advice-title {
-        font-weight: bold;
-        margin-bottom: 8px;
-        color: #01579b;
-        display: flex;
-        align-items: center;
+        color: #0550ae;
+        font-weight: 700;
+        margin-bottom: 7px;
       }
+
       .advice-text {
         font-size: 0.9em;
-        line-height: 1.6;
+        line-height: 1.65;
       }
-      .legend {
-        font-size: 0.7em;
-        color: #777;
-        margin-top: 10px;
-        text-align: right;
+
+      @media (max-width: 760px) {
+        body {
+          padding: 10px;
+        }
+
+        .tab-content {
+          width: auto;
+          max-width: none;
+          padding: 12px;
+        }
+
+        .phase-header {
+          display: block;
+        }
+        .comparison {
+          grid-template-columns: 92px 1fr 1fr;
+        }
+
+        .side-cell {
+          display: block;
+        }
+
+        .badge {
+          display: inline-block;
+          margin-top: 3px;
+        }
       }
     </style>
   </head>
   <body>
     <div class="tab-content">
-      <div class="phase-header">フェーズ: 中盤（戦いの段階）</div>
+      <div class="phase-header">
+        <span>フェーズ: 中盤から終盤の入り口</span>
+      </div>
 
       <div class="status-grid">
-        <!-- 駒の損得: 優先度1、有利 -->
-        <div class="status-item priority-1 advantage-very-good" tabindex="0">
-          <div class="status-label">
-            <span>駒の損得</span>
-            <span class="priority-label">優先度: 1</span>
+        <section class="status-card priority-1 advantage-good">
+          <div class="card-header">
+            <div>
+              <div class="card-title">駒の損得</div>
+              <div class="status-summary">大幅有利 (+500)</div>
+            </div>
+            <span class="priority-label">優先度 1</span>
           </div>
-          <div class="status-value">大幅有利 (+500)</div>
-          <div class="details-overlay">
-            【判断根拠】<br />
-            銀と歩を2枚得しています。中盤においてこの戦力差は非常に大きく、終盤の速度勝負を有利に進めるための強力な武器になります。
-          </div>
-        </div>
 
-        <!-- 駒の働き: 優先度2、やや不利 -->
-        <div class="status-item priority-2 advantage-bad" tabindex="0">
-          <div class="status-label">
-            <span>駒の働き</span>
-            <span class="priority-label">優先度: 2</span>
-          </div>
-          <div class="status-value">やや劣勢</div>
-          <div class="details-overlay">
-            【判断根拠】<br />
-            攻め駒の銀が遊んでおり、敵玉へのベクトルが向いていません。持ち駒の質は高いものの、盤上の効率で相手に一日の長があります。
-          </div>
-        </div>
+          <div class="comparison">
+            <div>評価軸</div>
+            <div>自分</div>
+            <div>相手</div>
 
-        <!-- 玉の堅さ: 優先度3、互角 -->
-        <div class="status-item priority-3 advantage-even" tabindex="0">
-          <div class="status-label">
-            <span>玉の堅さ</span>
-            <span class="priority-label">優先度: 3</span>
-          </div>
-          <div class="status-value">互角</div>
-          <div class="details-overlay">
-            【判断根拠】<br />
-            双方とも美濃囲いで、戦場からの距離も同等です。現時点では安全性に差はありませんが、今後の駒交換で変化する可能性があります。
-          </div>
-        </div>
+            <div class="axis-name">駒割</div>
+            <div class="side-cell">
+              <span class="side-text">桂得</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">桂損</span>
+              <span class="badge bad">悪い</span>
+            </div>
 
-        <!-- 手番・速度: 優先度4、互角 -->
-        <div class="status-item priority-4 advantage-even" tabindex="0">
-          <div class="status-label">
-            <span>手番・速度</span>
-            <span class="priority-label">優先度: 4</span>
+            <div class="axis-name">持ち駒</div>
+            <div class="side-cell">
+              <span class="side-text">自分だけ持ち角</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">角を持っていない</span>
+              <span class="badge bad">悪い</span>
+            </div>
+
+            <div class="axis-name">成り駒</div>
+            <div class="side-cell">
+              <span class="side-text">自分だけ龍・と金</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">成り駒なし</span>
+              <span class="badge bad">悪い</span>
+            </div>
           </div>
-          <div class="status-value">互角</div>
-          <div class="details-overlay">
-            【判断根拠】<br />
-            まだ終盤の入り口ではないため、速度の絶対的な差は生じていません。現在は「次に誰が指すか」の主導権争いの段階です。
+        </section>
+
+        <section class="status-card priority-2 advantage-warning">
+          <div class="card-header">
+            <div>
+              <div class="card-title">玉の堅さ</div>
+              <div class="status-summary">やや不利 (-100)</div>
+            </div>
+            <span class="priority-label">優先度 2</span>
           </div>
-        </div>
+
+          <div class="comparison">
+            <div>評価軸</div>
+            <div>自分</div>
+            <div>相手</div>
+
+            <div class="axis-name">囲いの名称</div>
+            <div class="side-cell">
+              <span class="side-text">美濃囲い</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">穴熊</span>
+              <span class="badge good">良い</span>
+            </div>
+
+            <div class="axis-name">囲いの枚数</div>
+            <div class="side-cell">
+              <span class="side-text">金 2 枚、銀 1 枚</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">金 2 枚、銀 2 枚</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">連結度</div>
+            <div class="side-cell">
+              <span class="side-text">高い</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">非常に高い</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">玉の深さ</div>
+            <div class="side-cell">
+              <span class="side-text">深い</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">非常に深い</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">バランス</div>
+            <div class="side-cell">
+              <span class="side-text">良い</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">逃げ道が少ない</span>
+              <span class="badge bad">悪い</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="status-card priority-3 advantage-bad">
+          <div class="card-header">
+            <div>
+              <div class="card-title">駒の働き</div>
+              <div class="status-summary">やや不利 (-150)</div>
+            </div>
+            <span class="priority-label">優先度 3</span>
+          </div>
+
+          <div class="comparison">
+            <div>評価軸</div>
+            <div>自分</div>
+            <div>相手</div>
+
+            <div class="axis-name">攻め</div>
+            <div class="side-cell">
+              <span class="side-text">銀桂が敵玉から遠い</span>
+              <span class="badge bad">悪い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">飛車・角の道が空いていない</span>
+              <span class="badge bad">悪い</span>
+            </div>
+
+            <div class="axis-name">守り</div>
+            <div class="side-cell">
+              <span class="side-text">金 2 枚、銀 1 枚</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">金 2 枚、銀 2 枚</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">遊び駒</div>
+            <div class="side-cell">
+              <span class="side-text">左桂と飛車の働きが重い</span>
+              <span class="badge bad">悪い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">飛車・角の働きが悪い</span>
+              <span class="badge bad">悪い</span>
+            </div>
+
+            <div class="axis-name">ライン</div>
+            <div class="side-cell">
+              <span class="side-text">こびんに隙がある</span>
+              <span class="badge bad">悪い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">目立つ隙はない</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">打ち込み</div>
+            <div class="side-cell">
+              <span class="side-text">相手の打ち込み余地は少ない</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">こちらの打ち込み余地が多い</span>
+              <span class="badge bad">悪い</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="status-card priority-4 advantage-even">
+          <div class="card-header">
+            <div>
+              <div class="card-title">手番・速度</div>
+              <div class="status-summary">互角 (0)</div>
+            </div>
+            <span class="priority-label">優先度 4</span>
+          </div>
+
+          <div class="comparison">
+            <div>評価軸</div>
+            <div>自分</div>
+            <div>相手</div>
+
+            <div class="axis-name">玉の状態</div>
+            <div class="side-cell">
+              <span class="side-text">詰めろがかからない</span>
+              <span class="badge good">良い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">王手がかからない</span>
+              <span class="badge very-good">非常に良い</span>
+            </div>
+
+            <div class="axis-name">攻めの継続性</div>
+            <div class="side-cell">
+              <span class="side-text">2 枚の攻め</span>
+              <span class="badge thin">細い</span>
+            </div>
+            <div class="side-cell">
+              <span class="side-text">0 枚の攻め</span>
+              <span class="badge bad">攻めれていない</span>
+            </div>
+          </div>
+        </section>
       </div>
 
       <div class="advice-section">
-        <div class="advice-title">💡 大局的な指し方針</div>
+        <div class="advice-title">大局的な指し方針</div>
         <div class="advice-text">
-          現在は「中盤」であり、最も重要な要素は **駒の損得** です。
-          <br /><br />
-          あなたは現在大幅に駒得しているため、無理に攻め急ぐ必要はありません。相手の攻めをいなしつつ、遊んでいる銀を活用して「駒の働き」を改善すれば、自然と勝利に近づきます。盤面を複雑にせず、シンプルな交換を心がけましょう。
+          駒の損得は大きく良い一方、玉の堅さと駒の働きでは相手に上回られています。
+          速度はまだ断定せず、自玉の安全を確認しながら、持ち角と成り駒を活かせる攻め筋を選びます。
         </div>
-      </div>
-
-      <div class="legend">
-        ※枠線：二重(最重要) > 実線(重要) > 破線(普通)<br />
-        ※背景：緑(有利) / 赤(不利)
       </div>
     </div>
   </body>
