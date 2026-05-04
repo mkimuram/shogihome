@@ -350,10 +350,10 @@ export type Texts = {
     "very-bad": string;
   };
   thinkingGuideDetails: {
-    material: (score: number) => string;
-    activity: (score: number) => string;
-    safety: (score: number) => string;
-    speed: (score: number) => string;
+    material: (score: number, evidence: string) => string;
+    activity: (score: number, evidence: string) => string;
+    safety: (score: number, evidence: string) => string;
+    speed: (score: number, evidence: string) => string;
   };
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) => string;
   thinkingGuideSample: {

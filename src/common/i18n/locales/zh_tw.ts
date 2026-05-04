@@ -364,14 +364,14 @@ export const zh_tw: Texts = {
     "very-bad": "大幅不利", // TODO: Translate
   },
   thinkingGuideDetails: {
-    material: (score: number) =>
-      `盤上と持ち駒の戦力差を簡易計算しています。現在の差は ${score} 点で、正の値なら手番側が駒得です。`, // TODO: Translate
-    activity: (score: number) =>
-      `成駒、敵陣に入った駒、相手玉へ近い攻め駒を中心に働きを見ています。現在の差は ${score} 点です。`, // TODO: Translate
-    safety: (score: number) =>
-      `玉の近くにいる金銀と、玉周辺へ届いている相手の利きを比較しています。現在の差は ${score} 点です。`, // TODO: Translate
-    speed: (score: number) =>
-      `王手の有無と相手玉周辺への利きを見て、攻めの速度を簡易判定しています。現在の差は ${score} 点です。`, // TODO: Translate
+    material: (score: number, evidence: string) =>
+      `盤上と持ち駒の駒割りを見ています。現在の差は ${score} 点です。${evidence}`, // TODO: Translate
+    activity: (score: number, evidence: string) =>
+      `成駒、敵陣に入った駒、大駒の通り、遊び駒を見ています。現在の差は ${score} 点です。${evidence}`, // TODO: Translate
+    safety: (score: number, evidence: string) =>
+      `囲い、守備駒の連結、玉の深さ、逃げ道、敵の利きを見ています。現在の差は ${score} 点です。${evidence}`, // TODO: Translate
+    speed: (score: number, evidence: string) =>
+      `王手、王手候補、玉の逃げ道、自玉の危険度を見ています。現在の差は ${score} 点です。${evidence}`, // TODO: Translate
   },
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
     `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`, // TODO: Translate

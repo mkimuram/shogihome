@@ -3,10 +3,12 @@ import {
   Color,
   ImmutablePosition,
   ImmutableRecord,
+  Move,
   PieceType,
   Square,
   handPieceTypes,
   reverseColor,
+  standardPieceName,
   unpromotedPieceType,
 } from "tsshogi";
 
@@ -48,23 +50,36 @@ export type ThinkingGuideData = {
   advice: string;
 };
 
-type FactorScores = Record<ThinkingGuideFactor, number>;
+type FactorAnalysis = {
+  score: number;
+  evidence: string;
+};
+type FactorAnalyses = Record<ThinkingGuideFactor, FactorAnalysis>;
+type CastleInfo = {
+  name?: string;
+  defenderCount: number;
+  horseCount: number;
+  escapeCount: number;
+  enemyPressure: number;
+  depth: number;
+  networkEdges: number;
+};
 
 const pieceValues: Record<PieceType, number> = {
-  [PieceType.PAWN]: 100,
-  [PieceType.LANCE]: 300,
-  [PieceType.KNIGHT]: 400,
-  [PieceType.SILVER]: 500,
-  [PieceType.GOLD]: 600,
-  [PieceType.BISHOP]: 800,
-  [PieceType.ROOK]: 1000,
+  [PieceType.PAWN]: 90,
+  [PieceType.LANCE]: 315,
+  [PieceType.KNIGHT]: 405,
+  [PieceType.SILVER]: 495,
+  [PieceType.GOLD]: 540,
+  [PieceType.BISHOP]: 855,
+  [PieceType.ROOK]: 990,
   [PieceType.KING]: 0,
-  [PieceType.PROM_PAWN]: 500,
-  [PieceType.PROM_LANCE]: 500,
-  [PieceType.PROM_KNIGHT]: 500,
-  [PieceType.PROM_SILVER]: 600,
-  [PieceType.HORSE]: 1200,
-  [PieceType.DRAGON]: 1400,
+  [PieceType.PROM_PAWN]: 540,
+  [PieceType.PROM_LANCE]: 540,
+  [PieceType.PROM_KNIGHT]: 540,
+  [PieceType.PROM_SILVER]: 540,
+  [PieceType.HORSE]: 945,
+  [PieceType.DRAGON]: 1395,
 };
 
 const phasePriorities: Record<ThinkingGuidePhase, ThinkingGuideFactor[]> = {
@@ -93,14 +108,14 @@ export class ThinkingGuideAnalyzer {
     const position = record.position;
     const color = position.color;
     const phase = this.detectPhase(record);
-    const scores = this.analyzeFactors(position, color);
+    const analyses = this.analyzeFactors(position, color);
     const priorityMap = this.buildPriorityMap(phase);
     const items = [
       ThinkingGuideFactor.MATERIAL,
       ThinkingGuideFactor.ACTIVITY,
       ThinkingGuideFactor.SAFETY,
       ThinkingGuideFactor.SPEED,
-    ].map((factor) => this.buildItem(factor, scores[factor], priorityMap[factor]));
+    ].map((factor) => this.buildItem(factor, analyses[factor], priorityMap[factor]));
     const primary = items.reduce((a, b) => (a.priority < b.priority ? a : b));
     return {
       phase,
@@ -117,6 +132,10 @@ export class ThinkingGuideAnalyzer {
       this.countHandPieces(position, Color.BLACK) + this.countHandPieces(position, Color.WHITE);
     const kingPressure =
       this.kingPressure(position, Color.BLACK) + this.kingPressure(position, Color.WHITE);
+    const checkCandidateCount =
+      this.countLegalCheckCandidates(position, Color.BLACK) +
+      this.countLegalCheckCandidates(position, Color.WHITE);
+    const collisionCount = this.countBattlefieldSquares(position);
     const promotedCount = position.board.listNonEmptySquares().filter((square) => {
       const piece = position.board.at(square);
       return (
@@ -129,23 +148,74 @@ export class ThinkingGuideAnalyzer {
       );
     }).length;
 
-    if (ply >= 80 || promotedCount >= 3 || handCount >= 12 || kingPressure >= 5) {
+    if (
+      ply >= 80 ||
+      promotedCount >= 3 ||
+      handCount >= 12 ||
+      kingPressure >= 5 ||
+      checkCandidateCount >= 5
+    ) {
       return ThinkingGuidePhase.ENDGAME;
     }
-    if (ply >= 25 || promotedCount >= 1 || handCount >= 4) {
+    if (ply >= 25 || promotedCount >= 1 || handCount >= 4 || collisionCount >= 2) {
       return ThinkingGuidePhase.MIDDLEGAME;
     }
     return ThinkingGuidePhase.OPENING;
   }
 
-  private analyzeFactors(position: ImmutablePosition, color: Color): FactorScores {
+  private analyzeFactors(position: ImmutablePosition, color: Color): FactorAnalyses {
     const opponent = reverseColor(color);
     return {
-      [ThinkingGuideFactor.MATERIAL]: this.materialScore(position, color, opponent),
-      [ThinkingGuideFactor.ACTIVITY]: this.activityScore(position, color, opponent),
-      [ThinkingGuideFactor.SAFETY]:
-        this.kingSafetyScore(position, color) - this.kingSafetyScore(position, opponent),
-      [ThinkingGuideFactor.SPEED]: this.speedScore(position, color, opponent),
+      [ThinkingGuideFactor.MATERIAL]: this.analyzeMaterial(position, color, opponent),
+      [ThinkingGuideFactor.ACTIVITY]: this.analyzeActivity(position, color, opponent),
+      [ThinkingGuideFactor.SAFETY]: this.analyzeKingSafety(position, color, opponent),
+      [ThinkingGuideFactor.SPEED]: this.analyzeSpeed(position, color, opponent),
+    };
+  }
+
+  private analyzeMaterial(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): FactorAnalysis {
+    const score = this.materialScore(position, color, opponent);
+    return {
+      score,
+      evidence: this.buildEvidence([this.materialTradeText(position, color, opponent)]),
+    };
+  }
+
+  private analyzeActivity(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): FactorAnalysis {
+    const score = this.activityScore(position, color, opponent);
+    return {
+      score,
+      evidence: this.buildEvidence(this.activityEvidence(position, color, opponent)),
+    };
+  }
+
+  private analyzeKingSafety(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): FactorAnalysis {
+    const own = this.castleInfo(position, color);
+    const enemy = this.castleInfo(position, opponent);
+    const score = this.kingSafetyScoreFromInfo(own) - this.kingSafetyScoreFromInfo(enemy);
+    return {
+      score,
+      evidence: this.buildEvidence(this.safetyEvidence(own, enemy)),
+    };
+  }
+
+  private analyzeSpeed(position: ImmutablePosition, color: Color, opponent: Color): FactorAnalysis {
+    const score = this.speedScore(position, color, opponent);
+    return {
+      score,
+      evidence: this.buildEvidence(this.speedEvidence(position, color, opponent)),
     };
   }
 
@@ -165,6 +235,83 @@ export class ThinkingGuideAnalyzer {
       score += position.hand(color).count(pieceType) * pieceValues[pieceType];
     }
     return score;
+  }
+
+  private materialTradeText(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): string | undefined {
+    const ownCounts = this.materialCounts(position, color);
+    const opponentCounts = this.materialCounts(position, opponent);
+    const ahead: string[] = [];
+    const behind: string[] = [];
+    for (const pieceType of this.materialPieceTypes()) {
+      const rawDiff = (ownCounts.get(pieceType) || 0) - (opponentCounts.get(pieceType) || 0);
+      const diff = this.materialDisplayDiff(rawDiff);
+      if (diff > 0) {
+        ahead.push(this.pieceCountText(pieceType, diff));
+      } else if (diff < 0) {
+        behind.push(this.pieceCountText(pieceType, -diff));
+      }
+    }
+    if (ahead.length === 0 && behind.length === 0) {
+      return "駒割りは枚数上ほぼ同じです。";
+    }
+    if (ahead.length !== 0 && behind.length !== 0) {
+      return `手番側は${ahead.join("・")}、相手側は${behind.join("・")}を持つ交換です。`;
+    }
+    if (ahead.length !== 0) {
+      return `手番側は${ahead.join("・")}分リードしています。`;
+    }
+    return `手番側は${behind.join("・")}分遅れています。`;
+  }
+
+  private materialCounts(position: ImmutablePosition, color: Color): Map<PieceType, number> {
+    const counts = new Map<PieceType, number>();
+    const add = (pieceType: PieceType) => counts.set(pieceType, (counts.get(pieceType) || 0) + 1);
+    for (const square of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(square);
+      if (piece?.color === color && piece.type !== PieceType.KING) {
+        add(piece.type);
+      }
+    }
+    for (const pieceType of handPieceTypes) {
+      const count = position.hand(color).count(pieceType);
+      for (let i = 0; i < count; i++) {
+        add(pieceType);
+      }
+    }
+    return counts;
+  }
+
+  private materialDisplayDiff(diff: number): number {
+    if (Math.abs(diff) <= 1) {
+      return diff;
+    }
+    return diff > 0 ? diff - 1 : diff + 1;
+  }
+
+  private materialPieceTypes(): PieceType[] {
+    return [
+      PieceType.DRAGON,
+      PieceType.ROOK,
+      PieceType.HORSE,
+      PieceType.BISHOP,
+      PieceType.GOLD,
+      PieceType.PROM_PAWN,
+      PieceType.PROM_LANCE,
+      PieceType.PROM_KNIGHT,
+      PieceType.PROM_SILVER,
+      PieceType.SILVER,
+      PieceType.KNIGHT,
+      PieceType.LANCE,
+      PieceType.PAWN,
+    ];
+  }
+
+  private pieceCountText(pieceType: PieceType, count: number): string {
+    return `${standardPieceName(pieceType)}${count}枚`;
   }
 
   private activityScore(position: ImmutablePosition, color: Color, opponent: Color): number {
@@ -226,51 +373,172 @@ export class ThinkingGuideAnalyzer {
   }
 
   private kingSafetyScore(position: ImmutablePosition, color: Color): number {
+    return this.kingSafetyScoreFromInfo(this.castleInfo(position, color));
+  }
+
+  private kingSafetyScoreFromInfo(info: CastleInfo): number {
+    return (
+      info.defenderCount * 65 +
+      Math.min(info.defenderCount, 4) * 25 +
+      info.horseCount * 70 +
+      info.escapeCount * 25 +
+      info.depth * 8 +
+      info.networkEdges * 18 -
+      info.enemyPressure * 55
+    );
+  }
+
+  private castleInfo(position: ImmutablePosition, color: Color): CastleInfo {
     const king = position.board.findKing(color);
     if (!king) {
-      return -1000;
+      return {
+        defenderCount: 0,
+        horseCount: 0,
+        escapeCount: 0,
+        enemyPressure: 9,
+        depth: 0,
+        networkEdges: 0,
+      };
     }
     const opponent = reverseColor(color);
-    let score = 0;
+    let defenderCount = 0;
+    let horseCount = 0;
+    const defenderSquares: Square[] = [];
     for (const square of position.board.listNonEmptySquares()) {
       const piece = position.board.at(square);
       if (piece?.color !== color) {
         continue;
       }
       const distance = this.distance(square, king);
-      if (
-        distance <= 2 &&
-        (piece.type === PieceType.GOLD ||
-          piece.type === PieceType.SILVER ||
-          unpromotedPieceType(piece.type) === PieceType.GOLD ||
-          unpromotedPieceType(piece.type) === PieceType.SILVER)
-      ) {
-        score += 90 - distance * 20;
+      if (distance <= 2 && this.isDefenderPiece(piece.type)) {
+        defenderCount += 1;
+        defenderSquares.push(square);
+      }
+      if (distance <= 2 && piece.type === PieceType.HORSE) {
+        horseCount += 1;
       }
     }
-    for (const square of this.neighborsIncludingSelf(king)) {
-      if (position.board.hasPower(square, opponent)) {
-        score -= square.equals(king) ? 180 : 45;
-      }
-    }
-    return score;
+    return {
+      name: this.detectCastleName(position, color, king),
+      defenderCount,
+      horseCount,
+      escapeCount: this.countKingEscapes(position, color),
+      enemyPressure: this.neighborsIncludingSelf(king).filter((square) =>
+        position.board.hasPower(square, opponent),
+      ).length,
+      depth: this.normalizedSquare(king, color).rank,
+      networkEdges: this.countDefenderNetworkEdges(defenderSquares),
+    };
   }
 
   private speedScore(position: ImmutablePosition, color: Color, opponent: Color): number {
     if (position.board.isChecked(color)) {
-      return -300;
+      return -450;
     }
     if (position.board.isChecked(opponent)) {
-      return 260;
+      return 450;
     }
     const opponentKing = position.board.findKing(opponent);
     if (!opponentKing) {
       return 0;
     }
-    const attackers = this.neighborsIncludingSelf(opponentKing).filter((square) =>
+    const attackFocus = this.neighborsIncludingSelf(opponentKing).filter((square) =>
       position.board.hasPower(square, color),
     ).length;
-    return attackers * 45 + 30;
+    const defenseFocus = this.neighborsIncludingSelf(opponentKing).filter((square) =>
+      position.board.hasPower(square, opponent),
+    ).length;
+    const checkCandidates =
+      this.countLegalCheckCandidates(position, color) -
+      this.countLegalCheckCandidates(position, opponent);
+    const mateInOneCandidates =
+      this.countMateInOneCandidates(position, color) -
+      this.countMateInOneCandidates(position, opponent);
+    return (
+      attackFocus * 18 - defenseFocus * 8 + checkCandidates * 35 + mateInOneCandidates * 500 + 15
+    );
+  }
+
+  private safetyEvidence(own: CastleInfo, enemy: CastleInfo): string[] {
+    const evidence = [
+      own.name ? `自玉は${own.name}の形です。` : "自玉の囲い名はまだ明確ではありません。",
+      `自玉周辺の金銀は${own.defenderCount}枚、馬は${own.horseCount}枚、逃げ道は${own.escapeCount}か所です。`,
+      `玉の深さは自陣側から${own.depth}段目で、守備駒の連結は${own.networkEdges}本です。`,
+      `自玉周辺へ届く相手の利きは${own.enemyPressure}か所です。`,
+    ];
+    if (enemy.name) {
+      evidence.push(`相手玉は${enemy.name}の形です。`);
+    }
+    return evidence;
+  }
+
+  private activityEvidence(position: ImmutablePosition, color: Color, opponent: Color): string[] {
+    const evidence: string[] = [];
+    const idleKnights = this.idleKnightTexts(position, color);
+    if (idleKnights.length !== 0) {
+      evidence.push(`${idleKnights.join("と")}がまだ使えていません。`);
+    }
+    const rookBlock = this.rookBlockText(position, color);
+    if (rookBlock) {
+      evidence.push(rookBlock);
+    }
+    const promotedCount = position.board.listNonEmptySquares().filter((square) => {
+      const piece = position.board.at(square);
+      return piece?.color === color && this.isPromoted(piece.type);
+    }).length;
+    if (promotedCount !== 0) {
+      evidence.push(`手番側の成駒は${promotedCount}枚あり、盤上で働いています。`);
+    }
+    const opponentKing = position.board.findKing(opponent);
+    if (opponentKing) {
+      const attackers = this.neighborsIncludingSelf(opponentKing).filter((square) =>
+        position.board.hasPower(square, color),
+      ).length;
+      evidence.push(`相手玉周辺への利きは${attackers}か所です。`);
+    }
+    if (evidence.length === 0) {
+      evidence.push("目立つ遊び駒や成駒はまだ少ない状態です。");
+    }
+    return evidence;
+  }
+
+  private speedEvidence(position: ImmutablePosition, color: Color, opponent: Color): string[] {
+    const ownCheckCandidates = this.countLegalCheckCandidates(position, color);
+    const opponentCheckCandidates = this.countLegalCheckCandidates(position, opponent);
+    const ownMateInOneCandidates = this.countMateInOneCandidates(position, color);
+    const opponentMateInOneCandidates = this.countMateInOneCandidates(position, opponent);
+    const ownEscapeCount = this.countKingEscapes(position, color);
+    const opponentEscapeCount = this.countKingEscapes(position, opponent);
+    const evidence: string[] = [];
+    if (position.board.isChecked(color)) {
+      evidence.push("自玉に王手がかかっているため、まず王手を解消する必要があります。");
+    } else if (position.board.isChecked(opponent)) {
+      evidence.push("相手玉に王手がかかっており、攻めを継続できる可能性があります。");
+    }
+    if (ownMateInOneCandidates !== 0) {
+      evidence.push(`相手玉への一手詰み候補が${ownMateInOneCandidates}手あります。`);
+    }
+    if (opponentMateInOneCandidates !== 0) {
+      evidence.push(
+        `自玉に一手詰み候補が${opponentMateInOneCandidates}手あるため、受けが最優先です。`,
+      );
+    }
+    evidence.push(
+      `手番側の王手候補は${ownCheckCandidates}手、相手側の王手候補は${opponentCheckCandidates}手です。`,
+    );
+    if (opponentCheckCandidates >= 2 && ownEscapeCount <= 1) {
+      evidence.push("自玉は王手候補が多く逃げ道も少ないため、受けを確認したい形です。");
+    } else if (
+      opponentCheckCandidates === 0 &&
+      ownEscapeCount >= 2 &&
+      this.kingPressure(position, color) <= 1
+    ) {
+      evidence.push("短い確認では自玉はかなり安全で、相手玉への詰めろ作りを考えやすい形です。");
+    }
+    if (ownCheckCandidates >= 2 && opponentEscapeCount <= 1) {
+      evidence.push("相手玉は逃げ道が少なく、王手や詰めろ候補を探す価値があります。");
+    }
+    return evidence;
   }
 
   private kingPressure(position: ImmutablePosition, color: Color): number {
@@ -292,10 +560,10 @@ export class ThinkingGuideAnalyzer {
 
   private buildItem(
     factor: ThinkingGuideFactor,
-    score: number,
+    analysis: FactorAnalysis,
     priority: number,
   ): ThinkingGuideItem {
-    const advantage = toAdvantage(score);
+    const advantage = toAdvantage(analysis.score);
     return {
       factor,
       label: factorName(factor),
@@ -303,7 +571,7 @@ export class ThinkingGuideAnalyzer {
       priorityClass: `priority-${priority}`,
       advantageClass: `advantage-${advantage}`,
       value: t.thinkingGuideAdvantage[advantage],
-      detail: detailText(factor, score),
+      detail: detailText(factor, analysis),
     };
   }
 
@@ -311,6 +579,221 @@ export class ThinkingGuideAnalyzer {
     return handPieceTypes.reduce(
       (sum, pieceType) => sum + position.hand(color).count(pieceType),
       0,
+    );
+  }
+
+  private idleKnightTexts(position: ImmutablePosition, color: Color): string[] {
+    return position.board
+      .listNonEmptySquares()
+      .flatMap((square) => {
+        const piece = position.board.at(square);
+        if (piece?.color !== color || piece.type !== PieceType.KNIGHT) {
+          return [];
+        }
+        const normalized = this.normalizedSquare(square, color);
+        if (normalized.rank !== 9 || (normalized.file !== 2 && normalized.file !== 8)) {
+          return [];
+        }
+        return [normalized.file >= 7 ? "左の桂馬" : "右の桂馬"];
+      })
+      .sort();
+  }
+
+  private rookBlockText(position: ImmutablePosition, color: Color): string | undefined {
+    const rook = position.board.listNonEmptySquares().find((square) => {
+      const piece = position.board.at(square);
+      return piece?.color === color && piece.type === PieceType.ROOK;
+    });
+    if (!rook) {
+      return undefined;
+    }
+    const direction = color === Color.BLACK ? -1 : 1;
+    for (let rank = rook.rank + direction; rank >= 1 && rank <= 9; rank += direction) {
+      const square = new Square(rook.file, rank);
+      const piece = position.board.at(square);
+      if (!piece) {
+        continue;
+      }
+      return piece.color === color
+        ? "飛車道が自分の駒で止まっています。"
+        : "飛車道の先で相手の駒にぶつかっています。";
+    }
+    return "飛車道は通っています。";
+  }
+
+  private countKingEscapes(position: ImmutablePosition, color: Color): number {
+    let workingPosition = position;
+    if (position.color !== color) {
+      const copy = position.clone();
+      copy.setColor(color);
+      workingPosition = copy;
+    }
+    const king = workingPosition.board.findKing(color);
+    if (!king) {
+      return 0;
+    }
+    return this.neighborsIncludingSelf(king).filter((square) => {
+      if (square.equals(king)) {
+        return false;
+      }
+      const move = workingPosition.createMove(king, square);
+      return move !== null && workingPosition.isValidMove(move);
+    }).length;
+  }
+
+  private countLegalCheckCandidates(position: ImmutablePosition, color: Color): number {
+    return this.listLegalMoves(position, color).filter((move) => this.givesCheck(position, move))
+      .length;
+  }
+
+  private countMateInOneCandidates(position: ImmutablePosition, color: Color): number {
+    return this.listLegalMoves(position, color).filter((move) =>
+      this.givesCheckmate(position, move),
+    ).length;
+  }
+
+  private givesCheck(position: ImmutablePosition, move: Move): boolean {
+    const next = position.clone();
+    if (!next.doMove(move)) {
+      return false;
+    }
+    return next.board.isChecked(next.color);
+  }
+
+  private givesCheckmate(position: ImmutablePosition, move: Move): boolean {
+    const next = position.clone();
+    if (!next.doMove(move) || !next.board.isChecked(next.color)) {
+      return false;
+    }
+    return this.listLegalMovesForSideToMove(next).length === 0;
+  }
+
+  private listLegalMoves(position: ImmutablePosition, color: Color): Move[] {
+    if (position.color !== color) {
+      const copy = position.clone();
+      copy.setColor(color);
+      return this.listLegalMovesForSideToMove(copy);
+    }
+    return this.listLegalMovesForSideToMove(position);
+  }
+
+  private listLegalMovesForSideToMove(position: ImmutablePosition): Move[] {
+    const moves: Move[] = [];
+    const seen = new Set<string>();
+    const addMove = (move: Move | null) => {
+      if (!move) {
+        return;
+      }
+      if (position.isValidMove(move) && !seen.has(move.usi)) {
+        seen.add(move.usi);
+        moves.push(move);
+      }
+      const promoted = move.withPromote();
+      if (promoted.usi !== move.usi && position.isValidMove(promoted) && !seen.has(promoted.usi)) {
+        seen.add(promoted.usi);
+        moves.push(promoted);
+      }
+    };
+
+    for (const from of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(from);
+      if (piece?.color !== position.color) {
+        continue;
+      }
+      for (const to of this.allSquares()) {
+        addMove(position.createMove(from, to));
+      }
+    }
+    for (const pieceType of handPieceTypes) {
+      if (position.hand(position.color).count(pieceType) === 0) {
+        continue;
+      }
+      for (const to of this.allSquares()) {
+        addMove(position.createMove(pieceType, to));
+      }
+    }
+    return moves;
+  }
+
+  private countBattlefieldSquares(position: ImmutablePosition): number {
+    return position.board.listNonEmptySquares().filter((square) => {
+      const piece = position.board.at(square);
+      return piece && position.board.hasPower(square, reverseColor(piece.color));
+    }).length;
+  }
+
+  private detectCastleName(
+    position: ImmutablePosition,
+    color: Color,
+    king: Square,
+  ): string | undefined {
+    const normalizedKing = this.normalizedSquare(king, color);
+    const hasOwn = (file: number, rank: number, pieceTypes: PieceType[]) => {
+      const square = this.denormalizedSquare(file, rank, color);
+      const piece = position.board.at(square);
+      return piece?.color === color && pieceTypes.includes(piece.type);
+    };
+    const hasDefender = (file: number, rank: number) =>
+      hasOwn(file, rank, [PieceType.GOLD, PieceType.SILVER]);
+
+    if (
+      normalizedKing.file === 1 &&
+      normalizedKing.rank >= 8 &&
+      (hasOwn(1, 9, [PieceType.LANCE]) || hasDefender(2, 8) || hasDefender(2, 9))
+    ) {
+      return "穴熊";
+    }
+    if (
+      normalizedKing.file >= 2 &&
+      normalizedKing.file <= 3 &&
+      normalizedKing.rank >= 8 &&
+      (hasDefender(3, 8) || hasDefender(4, 8) || hasDefender(4, 9))
+    ) {
+      return "美濃囲い";
+    }
+    if (
+      normalizedKing.file >= 2 &&
+      normalizedKing.file <= 3 &&
+      normalizedKing.rank === 7 &&
+      (hasDefender(2, 8) || hasDefender(3, 8))
+    ) {
+      return "銀冠";
+    }
+    if (
+      normalizedKing.file >= 7 &&
+      normalizedKing.rank >= 8 &&
+      (hasDefender(7, 8) || hasDefender(7, 7) || hasDefender(6, 7))
+    ) {
+      return "矢倉";
+    }
+    if (
+      normalizedKing.file >= 7 &&
+      normalizedKing.rank === 8 &&
+      (hasDefender(6, 8) || hasDefender(7, 8))
+    ) {
+      return "舟囲い";
+    }
+    return undefined;
+  }
+
+  private countDefenderNetworkEdges(defenderSquares: Square[]): number {
+    let edges = 0;
+    for (let i = 0; i < defenderSquares.length; i++) {
+      for (let j = i + 1; j < defenderSquares.length; j++) {
+        if (this.distance(defenderSquares[i], defenderSquares[j]) <= 1) {
+          edges += 1;
+        }
+      }
+    }
+    return edges;
+  }
+
+  private isDefenderPiece(pieceType: PieceType): boolean {
+    return (
+      pieceType === PieceType.GOLD ||
+      pieceType === PieceType.SILVER ||
+      unpromotedPieceType(pieceType) === PieceType.GOLD ||
+      unpromotedPieceType(pieceType) === PieceType.SILVER
     );
   }
 
@@ -331,6 +814,29 @@ export class ThinkingGuideAnalyzer {
 
   private distance(a: Square, b: Square): number {
     return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
+  }
+
+  private normalizedSquare(square: Square, color: Color): Square {
+    return color === Color.BLACK ? square : new Square(10 - square.file, 10 - square.rank);
+  }
+
+  private denormalizedSquare(file: number, rank: number, color: Color): Square {
+    return color === Color.BLACK ? new Square(file, rank) : new Square(10 - file, 10 - rank);
+  }
+
+  private buildEvidence(evidence: Array<string | undefined>): string {
+    const filtered = evidence.filter((item): item is string => !!item);
+    return filtered.length === 0 ? "" : `${filtered.join("")}`;
+  }
+
+  private allSquares(): Square[] {
+    const squares: Square[] = [];
+    for (let file = 1; file <= 9; file++) {
+      for (let rank = 1; rank <= 9; rank++) {
+        squares.push(new Square(file, rank));
+      }
+    }
+    return squares;
   }
 
   private neighborsIncludingSelf(square: Square): Square[] {
@@ -371,15 +877,15 @@ function factorName(factor: ThinkingGuideFactor): string {
   return t.thinkingGuideFactors[factor];
 }
 
-function detailText(factor: ThinkingGuideFactor, score: number): string {
+function detailText(factor: ThinkingGuideFactor, analysis: FactorAnalysis): string {
   switch (factor) {
     case ThinkingGuideFactor.MATERIAL:
-      return t.thinkingGuideDetails.material(score);
+      return t.thinkingGuideDetails.material(analysis.score, analysis.evidence);
     case ThinkingGuideFactor.ACTIVITY:
-      return t.thinkingGuideDetails.activity(score);
+      return t.thinkingGuideDetails.activity(analysis.score, analysis.evidence);
     case ThinkingGuideFactor.SAFETY:
-      return t.thinkingGuideDetails.safety(score);
+      return t.thinkingGuideDetails.safety(analysis.score, analysis.evidence);
     case ThinkingGuideFactor.SPEED:
-      return t.thinkingGuideDetails.speed(score);
+      return t.thinkingGuideDetails.speed(analysis.score, analysis.evidence);
   }
 }
