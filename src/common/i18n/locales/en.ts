@@ -112,6 +112,8 @@ export const en: Texts = {
   success: "Success",
   failed: "Failed",
   skipped: "Skipped",
+  phase: "Phase",
+  priority: "Priority",
   game: "Game",
   player: "Player",
   server: "Server",
@@ -333,6 +335,52 @@ export const en: Texts = {
   plainNumber: "Plain",
   commaSeparated: "Comma Separated",
   monitor: "Monitor",
+  thinkingGuide: "Thinking Guide",
+  reasonForJudgment: (label: string) => `Reason for judgment of ${label}`,
+  overallStrategy: "Overall Strategy",
+  thinkingGuideSample: {
+    phaseName: "Middlegame (fighting phase)",
+    items: [
+      {
+        label: "Material balance",
+        priority: 1,
+        priorityClass: "priority-1",
+        advantageClass: "advantage-very-good",
+        value: "Decisive advantage (+500)",
+        detail:
+          "You are ahead by a silver and two pawns. In the middlegame, this material gap is large enough to become a strong weapon for the endgame speed race.",
+      },
+      {
+        label: "Piece activity",
+        priority: 2,
+        priorityClass: "priority-2",
+        advantageClass: "advantage-bad",
+        value: "Slightly worse",
+        detail:
+          "An attacking silver is idle and not pointed toward the opponent's king. Your pieces in hand are strong, but the opponent has better board efficiency.",
+      },
+      {
+        label: "King safety",
+        priority: 3,
+        priorityClass: "priority-3",
+        advantageClass: "advantage-even",
+        value: "Even",
+        detail:
+          "Both sides have Mino castles and are equally far from the battlefield. There is no safety gap now, though that can change after future exchanges.",
+      },
+      {
+        label: "Tempo and speed",
+        priority: 4,
+        priorityClass: "priority-4",
+        advantageClass: "advantage-even",
+        value: "Even",
+        detail:
+          "The position has not yet entered the endgame, so there is no absolute speed gap. This is still a fight over who gets the initiative next.",
+      },
+    ],
+    advice:
+      "This is currently the middlegame, and the most important factor is material balance.\n\nYou have a large material advantage, so there is no need to rush the attack. Parry the opponent's threats while activating the idle silver to improve piece activity, and you will naturally move closer to victory. Keep the position simple and prefer clean exchanges.",
+  },
   hideTabView: "Hide",
   expandTabView: "Expand Tab View",
   sente: "Sente",

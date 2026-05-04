@@ -122,6 +122,8 @@ export const vi: Texts = {
   success: "Thành công",
   failed: "Thất bại",
   skipped: "Bỏ qua",
+  phase: "フェーズ", // TODO: Translate
+  priority: "優先度", // TODO: Translate
   game: "Chơi",
   player: "Kỳ thủ",
   server: "Máy chủ",
@@ -343,6 +345,52 @@ export const vi: Texts = {
   plainNumber: "Số thường",
   commaSeparated: "Chia bằng dấu phẩy",
   monitor: "Theo dõi",
+  thinkingGuide: "思考ガイド", // TODO: Translate
+  reasonForJudgment: (label: string) => `${label}の判断根拠`, // TODO: Translate
+  overallStrategy: "大局的な指し方針", // TODO: Translate
+  thinkingGuideSample: {
+    phaseName: "中盤（戦いの段階）", // TODO: Translate
+    items: [
+      {
+        label: "駒の損得", // TODO: Translate
+        priority: 1,
+        priorityClass: "priority-1",
+        advantageClass: "advantage-very-good",
+        value: "大幅有利 (+500)", // TODO: Translate
+        detail:
+          "銀と歩を2枚得しています。中盤においてこの戦力差は非常に大きく、終盤の速度勝負を有利に進めるための強力な武器になります。", // TODO: Translate
+      },
+      {
+        label: "駒の働き", // TODO: Translate
+        priority: 2,
+        priorityClass: "priority-2",
+        advantageClass: "advantage-bad",
+        value: "やや劣勢", // TODO: Translate
+        detail:
+          "攻め駒の銀が遊んでおり、敵玉へのベクトルが向いていません。持ち駒の質は高いものの、盤上の効率で相手に一日の長があります。", // TODO: Translate
+      },
+      {
+        label: "玉の堅さ", // TODO: Translate
+        priority: 3,
+        priorityClass: "priority-3",
+        advantageClass: "advantage-even",
+        value: "互角", // TODO: Translate
+        detail:
+          "双方とも美濃囲いで、戦場からの距離も同等です。現時点では安全性に差はありませんが、今後の駒交換で変化する可能性があります。", // TODO: Translate
+      },
+      {
+        label: "手番・速度", // TODO: Translate
+        priority: 4,
+        priorityClass: "priority-4",
+        advantageClass: "advantage-even",
+        value: "互角", // TODO: Translate
+        detail:
+          "まだ終盤の入り口ではないため、速度の絶対的な差は生じていません。現在は「次に誰が指すか」の主導権争いの段階です。", // TODO: Translate
+      },
+    ],
+    advice:
+      "現在は「中盤」であり、最も重要な要素は「駒の損得」です。\n\nあなたは現在大幅に駒得しているため、無理に攻め急ぐ必要はありません。相手の攻めをいなしつつ、遊んでいる銀を活用して「駒の働き」を改善すれば、自然と勝利に近づきます。盤面を複雑にせず、シンプルな交換を心がけましょう。", // TODO: Translate
+  },
   hideTabView: "Ẩn",
   expandTabView: "Mở hiển thị thẻ",
   sente: "Tiên thủ",

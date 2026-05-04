@@ -112,6 +112,8 @@ export const ja: Texts = {
   success: "成功",
   failed: "失敗",
   skipped: "スキップ",
+  phase: "フェーズ",
+  priority: "優先度",
   game: "対局",
   player: "プレイヤー",
   server: "サーバー",
@@ -333,6 +335,52 @@ export const ja: Texts = {
   plainNumber: "装飾無し",
   commaSeparated: "カンマ区切り",
   monitor: "監視",
+  thinkingGuide: "思考ガイド",
+  reasonForJudgment: (label: string) => `【${label}の判断根拠】`,
+  overallStrategy: "大局的な指し方針",
+  thinkingGuideSample: {
+    phaseName: "中盤（戦いの段階）",
+    items: [
+      {
+        label: "駒の損得",
+        priority: 1,
+        priorityClass: "priority-1",
+        advantageClass: "advantage-very-good",
+        value: "大幅有利 (+500)",
+        detail:
+          "銀と歩を2枚得しています。中盤においてこの戦力差は非常に大きく、終盤の速度勝負を有利に進めるための強力な武器になります。",
+      },
+      {
+        label: "駒の働き",
+        priority: 2,
+        priorityClass: "priority-2",
+        advantageClass: "advantage-bad",
+        value: "やや劣勢",
+        detail:
+          "攻め駒の銀が遊んでおり、敵玉へのベクトルが向いていません。持ち駒の質は高いものの、盤上の効率で相手に一日の長があります。",
+      },
+      {
+        label: "玉の堅さ",
+        priority: 3,
+        priorityClass: "priority-3",
+        advantageClass: "advantage-even",
+        value: "互角",
+        detail:
+          "双方とも美濃囲いで、戦場からの距離も同等です。現時点では安全性に差はありませんが、今後の駒交換で変化する可能性があります。",
+      },
+      {
+        label: "手番・速度",
+        priority: 4,
+        priorityClass: "priority-4",
+        advantageClass: "advantage-even",
+        value: "互角",
+        detail:
+          "まだ終盤の入り口ではないため、速度の絶対的な差は生じていません。現在は「次に誰が指すか」の主導権争いの段階です。",
+      },
+    ],
+    advice:
+      "現在は「中盤」であり、最も重要な要素は「駒の損得」です。\n\nあなたは現在大幅に駒得しているため、無理に攻め急ぐ必要はありません。相手の攻めをいなしつつ、遊んでいる銀を活用して「駒の働き」を改善すれば、自然と勝利に近づきます。盤面を複雑にせず、シンプルな交換を心がけましょう。",
+  },
   hideTabView: "最小化",
   expandTabView: "タブビューを再表示",
   sente: "先手",

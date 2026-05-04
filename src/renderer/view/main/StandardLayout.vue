@@ -53,6 +53,7 @@
             Tab.CHART,
             Tab.PERCENTAGE_CHART,
             Tab.MONITOR,
+            Tab.THINKING_GUIDE,
           ]"
           :active-tab="appSettings.tab"
           :display-minimize-toggle="true"
@@ -72,7 +73,7 @@
             <TabPane
               class="full"
               :size="tabPaneSize"
-              :visible-tabs="[Tab.RECORD_INFO, Tab.SEARCH, Tab.PV, Tab.MONITOR]"
+              :visible-tabs="[Tab.RECORD_INFO, Tab.SEARCH, Tab.PV, Tab.MONITOR, Tab.THINKING_GUIDE]"
               :active-tab="appSettings.tab"
               @on-change-tab="onChangeTab"
             />

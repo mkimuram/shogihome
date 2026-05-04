@@ -107,6 +107,8 @@ export type Texts = {
   success: string;
   failed: string;
   skipped: string;
+  phase: string;
+  priority: string;
   game: string;
   player: string;
   server: string;
@@ -326,6 +328,21 @@ export type Texts = {
   plainNumber: string;
   commaSeparated: string;
   monitor: string;
+  thinkingGuide: string;
+  reasonForJudgment: (label: string) => string;
+  overallStrategy: string;
+  thinkingGuideSample: {
+    phaseName: string;
+    items: {
+      label: string;
+      priority: number;
+      priorityClass: string;
+      advantageClass: string;
+      value: string;
+      detail: string;
+    }[];
+    advice: string;
+  };
   hideTabView: string;
   expandTabView: string;
   sente: string;
