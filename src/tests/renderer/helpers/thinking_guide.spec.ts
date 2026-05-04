@@ -72,6 +72,20 @@ describe("ThinkingGuideAnalyzer", () => {
 
     expect(detail).toContain("桂馬");
     expect(detail).toContain("飛車道");
+    expect(detail).toContain("攻めの働き");
+    expect(detail).toContain("守りの働き");
+    expect(detail).toContain("第三の働き");
+  });
+
+  it("explains useful hand drops as piece activity", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 b R 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+    const detail = guide.items.find((item) => item.factor === ThinkingGuideFactor.ACTIVITY)?.detail;
+
+    expect(detail).toContain("持ち駒の飛車");
+    expect(detail).toContain("相手玉周辺へ打てる余地");
+    expect(detail).toContain("打ち込み余地");
   });
 
   it("detects middlegame when pieces are already in contact", () => {
