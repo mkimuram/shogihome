@@ -33,6 +33,28 @@ export enum ThinkingGuideAdvantage {
   VERY_BAD = "very-bad",
 }
 
+export type ThinkingGuideSideStatus =
+  | "very-good"
+  | "good"
+  | "neutral"
+  | "thin"
+  | "bad"
+  | "very-bad"
+  | "unknown";
+
+export type ThinkingGuideSideEvaluation = {
+  text: string;
+  status: ThinkingGuideSideStatus;
+};
+
+export type ThinkingGuideComparison = {
+  id: string;
+  label: string;
+  self: ThinkingGuideSideEvaluation;
+  opponent: ThinkingGuideSideEvaluation;
+  evidence?: "engine" | "mateSearch" | "legalMoves" | "heuristic";
+};
+
 export type ThinkingGuideItem = {
   factor: ThinkingGuideFactor;
   label: string;
@@ -41,6 +63,7 @@ export type ThinkingGuideItem = {
   advantageClass: string;
   value: string;
   detail: string;
+  comparisons: ThinkingGuideComparison[];
 };
 
 export type ThinkingGuideData = {
@@ -70,6 +93,7 @@ export type ThinkingGuideContext = {
 type FactorAnalysis = {
   score: number;
   evidence: string;
+  comparisons: ThinkingGuideComparison[];
 };
 type FactorAnalyses = Record<ThinkingGuideFactor, FactorAnalysis>;
 type CastleInfo = {
@@ -90,11 +114,16 @@ type ActivityInfo = {
   handDropAttackTargets: number;
   handDropDefenseTargets: number;
   handDropThirdTargets: number;
+  handDropAttackMajorTargets: number;
   handDropAttackPieces: string[];
+  handDropAttackMajorPieces: string[];
   handDropDefensePieces: string[];
   idleKnights: string[];
   rookLine?: string;
   bishopLine?: string;
+  kingLineWeaknesses: string[];
+  majorLineAttackTargets: number;
+  majorLineAttackPieces: string[];
 };
 type SpeedInfo = {
   ownChecked: boolean;
@@ -103,11 +132,19 @@ type SpeedInfo = {
   opponentCheckCandidates: number;
   ownMateInOneCandidates: number;
   opponentMateInOneCandidates: number;
+  ownThreatmateCandidates: number;
+  opponentThreatmateCandidates: number;
+  ownForcedThreatmateCandidates: number;
+  opponentForcedThreatmateCandidates: number;
   ownEscapeCount: number;
   opponentEscapeCount: number;
   ownKingPressure: number;
   opponentKingPressure: number;
   forcingCheckCandidates: number;
+  ownDropCheckCandidates: number;
+  opponentDropCheckCandidates: number;
+  ownDropThreatmateCandidates: number;
+  opponentDropThreatmateCandidates: number;
   engine?: EngineSpeedInfo;
 };
 type EngineSpeedInfo = {
@@ -160,8 +197,21 @@ const phasePriorities: Record<ThinkingGuidePhase, ThinkingGuideFactor[]> = {
   ],
 };
 
+const MAX_THREATMATE_CANDIDATE_MOVES = 18;
+const MAX_FORCED_THREATMATE_CANDIDATE_MOVES = 18;
+const BOARD_SQUARES = Array.from({ length: 81 }, (_, index) => {
+  const file = Math.floor(index / 9) + 1;
+  const rank = (index % 9) + 1;
+  return new Square(file, rank);
+});
+
 export class ThinkingGuideAnalyzer {
+  private legalMoveCache = new Map<string, Move[]>();
+  private mateInOneCache = new Map<string, boolean>();
+
   analyze(record: ImmutableRecord, context: ThinkingGuideContext = {}): ThinkingGuideData {
+    this.legalMoveCache.clear();
+    this.mateInOneCache.clear();
     const position = record.position;
     const color = position.color;
     const phase = this.detectPhase(record);
@@ -169,9 +219,9 @@ export class ThinkingGuideAnalyzer {
     const priorityMap = this.buildPriorityMap(phase);
     const items = [
       ThinkingGuideFactor.MATERIAL,
+      ThinkingGuideFactor.SPEED,
       ThinkingGuideFactor.ACTIVITY,
       ThinkingGuideFactor.SAFETY,
-      ThinkingGuideFactor.SPEED,
     ].map((factor) => this.buildItem(factor, analyses[factor], priorityMap[factor]));
     const primary = items.reduce((a, b) => (a.priority < b.priority ? a : b));
     return {
@@ -243,6 +293,7 @@ export class ThinkingGuideAnalyzer {
     return {
       score,
       evidence: this.buildEvidence([this.materialTradeText(position, color, opponent)]),
+      comparisons: this.materialComparisons(position, color, opponent),
     };
   }
 
@@ -257,6 +308,7 @@ export class ThinkingGuideAnalyzer {
     return {
       score,
       evidence: this.buildEvidence(this.activityEvidence(own)),
+      comparisons: this.activityComparisons(own, enemy),
     };
   }
 
@@ -271,6 +323,7 @@ export class ThinkingGuideAnalyzer {
     return {
       score,
       evidence: this.buildEvidence(this.safetyEvidence(own, enemy)),
+      comparisons: this.safetyComparisons(own, enemy),
     };
   }
 
@@ -285,6 +338,7 @@ export class ThinkingGuideAnalyzer {
     return {
       score,
       evidence: this.buildEvidence(this.speedEvidence(info)),
+      comparisons: this.speedComparisons(info),
     };
   }
 
@@ -336,6 +390,131 @@ export class ThinkingGuideAnalyzer {
     return `手番側は${behind.join("・")}分遅れています。`;
   }
 
+  private materialComparisons(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): ThinkingGuideComparison[] {
+    return [
+      {
+        id: "trade",
+        label: "駒割",
+        ...this.materialDiffComparison(
+          this.materialCounts(position, color),
+          this.materialCounts(position, opponent),
+          this.materialPieceTypes(),
+          "trade",
+        ),
+        evidence: "heuristic",
+      },
+      {
+        id: "hand",
+        label: "持ち駒",
+        ...this.materialDiffComparison(
+          this.handMaterialCounts(position, color),
+          this.handMaterialCounts(position, opponent),
+          handPieceTypes,
+          "hand",
+        ),
+        evidence: "heuristic",
+      },
+      {
+        id: "promoted",
+        label: "成り駒",
+        ...this.materialDiffComparison(
+          this.promotedMaterialCounts(position, color),
+          this.promotedMaterialCounts(position, opponent),
+          [
+            PieceType.DRAGON,
+            PieceType.HORSE,
+            PieceType.PROM_PAWN,
+            PieceType.PROM_LANCE,
+            PieceType.PROM_KNIGHT,
+            PieceType.PROM_SILVER,
+          ],
+          "promoted",
+        ),
+        evidence: "heuristic",
+      },
+    ];
+  }
+
+  private materialDiffComparison(
+    ownCounts: Map<PieceType, number>,
+    opponentCounts: Map<PieceType, number>,
+    pieceTypes: PieceType[],
+    textMode: "trade" | "hand" | "promoted",
+  ): Pick<ThinkingGuideComparison, "self" | "opponent"> {
+    const ownAhead: string[] = [];
+    const ownBehind: string[] = [];
+    let score = 0;
+    for (const pieceType of pieceTypes) {
+      const rawDiff = (ownCounts.get(pieceType) || 0) - (opponentCounts.get(pieceType) || 0);
+      const displayDiff = textMode === "trade" ? this.materialDisplayDiff(rawDiff) : rawDiff;
+      if (displayDiff > 0) {
+        ownAhead.push(this.pieceCountTextForComparison(pieceType, displayDiff, textMode));
+      } else if (displayDiff < 0) {
+        ownBehind.push(this.pieceCountTextForComparison(pieceType, -displayDiff, textMode));
+      }
+      score += rawDiff * pieceValues[pieceType];
+    }
+    if (textMode !== "trade") {
+      return {
+        self: {
+          text: this.exclusiveMaterialSideText(ownAhead),
+          status: statusFromScore(score),
+        },
+        opponent: {
+          text: this.exclusiveMaterialSideText(ownBehind),
+          status: statusFromScore(-score),
+        },
+      };
+    }
+    return {
+      self: {
+        text: this.materialSideText(ownAhead, ownBehind),
+        status: statusFromScore(score),
+      },
+      opponent: {
+        text: this.materialSideText(ownBehind, ownAhead),
+        status: statusFromScore(-score),
+      },
+    };
+  }
+
+  private pieceCountTextForComparison(
+    pieceType: PieceType,
+    count: number,
+    textMode: "trade" | "hand" | "promoted",
+  ): string {
+    if (textMode === "trade") {
+      return this.pieceCountText(pieceType, count);
+    }
+    const prefix = textMode === "hand" ? "持ち" : "";
+    const suffix = count === 1 ? "" : `${count}枚`;
+    return `${prefix}${displayPieceName(pieceType)}${suffix}`;
+  }
+
+  private materialSideText(ahead: string[], behind: string[]): string {
+    if (ahead.length === 0 && behind.length === 0) {
+      return "差は小さい";
+    }
+    if (ahead.length !== 0 && behind.length !== 0) {
+      return `${ahead.join("・")}と${behind.join("・")}の交換`;
+    }
+    if (ahead.length !== 0) {
+      return `${ahead.join("・")}得`;
+    }
+    return `${behind.join("・")}損`;
+  }
+
+  private exclusiveMaterialSideText(ahead: string[]): string {
+    if (ahead.length === 0) {
+      return "-";
+    }
+    return ahead.join("・");
+  }
+
   private materialCounts(position: ImmutablePosition, color: Color): Map<PieceType, number> {
     const counts = new Map<PieceType, number>();
     const add = (pieceType: PieceType) => counts.set(pieceType, (counts.get(pieceType) || 0) + 1);
@@ -354,6 +533,31 @@ export class ThinkingGuideAnalyzer {
     return counts;
   }
 
+  private handMaterialCounts(position: ImmutablePosition, color: Color): Map<PieceType, number> {
+    const counts = new Map<PieceType, number>();
+    for (const pieceType of handPieceTypes) {
+      const count = position.hand(color).count(pieceType);
+      if (count !== 0) {
+        counts.set(pieceType, count);
+      }
+    }
+    return counts;
+  }
+
+  private promotedMaterialCounts(
+    position: ImmutablePosition,
+    color: Color,
+  ): Map<PieceType, number> {
+    const counts = new Map<PieceType, number>();
+    for (const square of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(square);
+      if (piece?.color === color && this.isPromoted(piece.type)) {
+        counts.set(piece.type, (counts.get(piece.type) || 0) + 1);
+      }
+    }
+    return counts;
+  }
+
   private materialDisplayDiff(diff: number): number {
     if (diff === 0) {
       return 0;
@@ -365,15 +569,9 @@ export class ThinkingGuideAnalyzer {
 
   private materialPieceTypes(): PieceType[] {
     return [
-      PieceType.DRAGON,
       PieceType.ROOK,
-      PieceType.HORSE,
       PieceType.BISHOP,
       PieceType.GOLD,
-      PieceType.PROM_PAWN,
-      PieceType.PROM_LANCE,
-      PieceType.PROM_KNIGHT,
-      PieceType.PROM_SILVER,
       PieceType.SILVER,
       PieceType.KNIGHT,
       PieceType.LANCE,
@@ -387,6 +585,125 @@ export class ThinkingGuideAnalyzer {
 
   private activityScoreFromInfo(info: ActivityInfo): number {
     return info.attack + info.defense + info.third;
+  }
+
+  private activityComparisons(own: ActivityInfo, enemy: ActivityInfo): ThinkingGuideComparison[] {
+    return [
+      {
+        id: "attack",
+        label: "攻め",
+        self: this.activityAttackEvaluation(own),
+        opponent: this.activityAttackEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "defense",
+        label: "守り",
+        self: this.activityDefenseEvaluation(own),
+        opponent: this.activityDefenseEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "idle",
+        label: "遊び駒",
+        self: this.activityIdleEvaluation(own),
+        opponent: this.activityIdleEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "line",
+        label: "ライン",
+        self: this.activityLineEvaluation(own),
+        opponent: this.activityLineEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "drop",
+        label: "打ち込み",
+        self: this.activityDropEvaluation(own),
+        opponent: this.activityDropEvaluation(enemy),
+        evidence: "legalMoves",
+      },
+    ];
+  }
+
+  private activityAttackEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
+    return {
+      text: `攻め${info.attack}点、相手玉周辺の利き${info.opponentKingPressure}か所`,
+      status:
+        info.attack >= 260
+          ? "very-good"
+          : info.attack >= 150
+            ? "good"
+            : info.attack >= 80
+              ? "neutral"
+              : info.attack >= 40
+                ? "thin"
+                : "bad",
+    };
+  }
+
+  private activityDefenseEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
+    return {
+      text: `守り${info.defense}点、受けの打ち込み余地${info.handDropDefenseTargets}か所`,
+      status:
+        info.defense >= 220
+          ? "very-good"
+          : info.defense >= 110
+            ? "good"
+            : info.defense >= 50
+              ? "neutral"
+              : "bad",
+    };
+  }
+
+  private activityIdleEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
+    const issues = [
+      ...info.idleKnights,
+      info.rookLine?.includes("自分の駒で止まっています") ? "飛車道" : undefined,
+      info.bishopLine?.includes("自分の駒で止まり気味") ? "角筋" : undefined,
+    ].filter((item): item is string => !!item);
+    return {
+      text: issues.length === 0 ? "目立つ遊び駒は少ない" : `${issues.join("・")}が重い`,
+      status: issues.length === 0 ? "good" : issues.length === 1 ? "bad" : "very-bad",
+    };
+  }
+
+  private activityLineEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
+    if (info.kingLineWeaknesses.length !== 0) {
+      return {
+        text: info.kingLineWeaknesses.join("・"),
+        status: info.kingLineWeaknesses.length >= 2 ? "very-bad" : "bad",
+      };
+    }
+    if (info.majorLineAttackTargets !== 0) {
+      return {
+        text: `${info.majorLineAttackPieces.join("・")}のラインが相手玉周辺へ通っています`,
+        status: info.majorLineAttackTargets >= 2 ? "very-good" : "good",
+      };
+    }
+    const lines = [info.rookLine, info.bishopLine].filter((item): item is string => !!item);
+    const blocked = lines.filter((line) => line.includes("止ま")).length;
+    const active = lines.filter((line) => line.includes("通って") || line.includes("当た")).length;
+    return {
+      text: lines.length === 0 ? "目立つラインの隙は少ない" : lines.join(" "),
+      status: blocked >= 2 ? "very-bad" : blocked === 1 ? "bad" : active !== 0 ? "good" : "neutral",
+    };
+  }
+
+  private activityDropEvaluation(info: ActivityInfo): ThinkingGuideSideEvaluation {
+    if (info.handDropAttackMajorTargets === 0) {
+      return { text: "-", status: "neutral" };
+    }
+    return {
+      text: `${info.handDropAttackMajorPieces.join("・")}の打ち込み${info.handDropAttackMajorTargets}か所`,
+      status:
+        info.handDropAttackMajorTargets >= 4
+          ? "very-good"
+          : info.handDropAttackMajorTargets >= 1
+            ? "good"
+            : "neutral",
+    };
   }
 
   private activityInfo(position: ImmutablePosition, color: Color, opponent: Color): ActivityInfo {
@@ -446,11 +763,15 @@ export class ThinkingGuideAnalyzer {
       handDropAttackTargets: handDrops.attackTargets,
       handDropDefenseTargets: handDrops.defenseTargets,
       handDropThirdTargets: handDrops.thirdTargets,
+      handDropAttackMajorTargets: handDrops.attackMajorTargets,
       handDropAttackPieces: handDrops.attackPieces,
+      handDropAttackMajorPieces: handDrops.attackMajorPieces,
       handDropDefensePieces: handDrops.defensePieces,
       idleKnights: this.idleKnightTexts(position, color),
       rookLine: this.rookBlockText(position, color),
       bishopLine: this.bishopLineText(position, color),
+      kingLineWeaknesses: this.kingLineWeaknessTexts(position, color),
+      ...this.majorLineAttackInfo(position, color, opponent),
     };
   }
 
@@ -487,6 +808,117 @@ export class ThinkingGuideAnalyzer {
       info.networkEdges * 18 -
       info.enemyPressure * 55
     );
+  }
+
+  private safetyComparisons(own: CastleInfo, enemy: CastleInfo): ThinkingGuideComparison[] {
+    return [
+      {
+        id: "castle-name",
+        label: "囲いの名称",
+        self: {
+          text: own.name || "明確な囲い名なし",
+          status: own.name ? "good" : "neutral",
+        },
+        opponent: {
+          text: enemy.name || "明確な囲い名なし",
+          status: enemy.name ? "good" : "neutral",
+        },
+        evidence: "heuristic",
+      },
+      {
+        id: "defenders",
+        label: "囲いの枚数",
+        self: this.defenderEvaluation(own),
+        opponent: this.defenderEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "network",
+        label: "連結度",
+        self: this.networkEvaluation(own),
+        opponent: this.networkEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "depth",
+        label: "玉の深さ",
+        self: this.depthEvaluation(own),
+        opponent: this.depthEvaluation(enemy),
+        evidence: "heuristic",
+      },
+      {
+        id: "balance",
+        label: "バランス",
+        self: this.balanceEvaluation(own),
+        opponent: this.balanceEvaluation(enemy),
+        evidence: "heuristic",
+      },
+    ];
+  }
+
+  private defenderEvaluation(info: CastleInfo): ThinkingGuideSideEvaluation {
+    const horseText = info.horseCount === 0 ? "" : `、馬${info.horseCount}枚`;
+    return {
+      text: `金銀${info.defenderCount}枚${horseText}`,
+      status:
+        info.defenderCount >= 4 || (info.defenderCount >= 3 && info.horseCount !== 0)
+          ? "very-good"
+          : info.defenderCount >= 2
+            ? "good"
+            : info.defenderCount === 1
+              ? "bad"
+              : "very-bad",
+    };
+  }
+
+  private networkEvaluation(info: CastleInfo): ThinkingGuideSideEvaluation {
+    return {
+      text:
+        info.networkEdges >= 4
+          ? `非常に高い (${info.networkEdges}本)`
+          : info.networkEdges >= 2
+            ? `高い (${info.networkEdges}本)`
+            : info.networkEdges === 1
+              ? "低い (1本)"
+              : "低い (連結なし)",
+      status:
+        info.networkEdges >= 4
+          ? "very-good"
+          : info.networkEdges >= 2
+            ? "good"
+            : info.networkEdges === 1
+              ? "bad"
+              : "very-bad",
+    };
+  }
+
+  private depthEvaluation(info: CastleInfo): ThinkingGuideSideEvaluation {
+    return {
+      text:
+        info.depth >= 9
+          ? "非常に深い"
+          : info.depth >= 8
+            ? "深い"
+            : info.depth >= 7
+              ? "やや深い"
+              : "浅い",
+      status:
+        info.depth >= 9
+          ? "very-good"
+          : info.depth >= 8
+            ? "good"
+            : info.depth >= 7
+              ? "neutral"
+              : "bad",
+    };
+  }
+
+  private balanceEvaluation(info: CastleInfo): ThinkingGuideSideEvaluation {
+    const score = info.escapeCount * 35 - info.enemyPressure * 45;
+    return {
+      text: `逃げ道${info.escapeCount}か所、相手の利き${info.enemyPressure}か所`,
+      status: statusFromScore(score),
+    };
   }
 
   private castleInfo(position: ImmutablePosition, color: Color): CastleInfo {
@@ -548,14 +980,232 @@ export class ThinkingGuideAnalyzer {
     if (info.ownMateInOneCandidates !== 0) {
       return 650;
     }
+    if (info.opponentForcedThreatmateCandidates !== 0) {
+      return -600;
+    }
+    if (info.ownForcedThreatmateCandidates !== 0) {
+      return 600;
+    }
     const attackPressure = info.opponentKingPressure * 12 - info.ownKingPressure * 14;
     const escapePressure =
       (Math.max(0, 2 - info.opponentEscapeCount) - Math.max(0, 2 - info.ownEscapeCount)) * 35;
     const forcingChecks = info.forcingCheckCandidates * 25;
     const checkCandidateDiff =
       Math.max(-3, Math.min(3, info.ownCheckCandidates - info.opponentCheckCandidates)) * 12;
+    const handDropContinuation =
+      (info.ownDropCheckCandidates - info.opponentDropCheckCandidates) * 18 +
+      (info.ownDropThreatmateCandidates - info.opponentDropThreatmateCandidates) * 30;
     const enginePVBonus = info.engine?.firstMoveGivesCheck ? 60 : 0;
-    return attackPressure + escapePressure + forcingChecks + checkCandidateDiff + enginePVBonus;
+    return (
+      attackPressure +
+      escapePressure +
+      forcingChecks +
+      checkCandidateDiff +
+      handDropContinuation +
+      enginePVBonus
+    );
+  }
+
+  private speedComparisons(info: SpeedInfo): ThinkingGuideComparison[] {
+    const evidence =
+      info.engine?.scoreMate !== undefined || info.engine?.noMate ? "mateSearch" : "legalMoves";
+    return [
+      {
+        id: "king-state",
+        label: "玉の状態",
+        self: this.ownKingStateEvaluation(info),
+        opponent: this.opponentKingStateEvaluation(info),
+        evidence,
+      },
+      {
+        id: "attack-continuity",
+        label: "攻めの継続性",
+        self: {
+          text: this.attackContinuityText(
+            info.ownCheckCandidates,
+            info.forcingCheckCandidates,
+            info.ownDropCheckCandidates,
+            info.ownDropThreatmateCandidates,
+            info.opponentEscapeCount,
+            info.opponentKingPressure,
+            "相手玉",
+          ),
+          status: this.attackContinuityStatus(
+            info.ownCheckCandidates,
+            info.forcingCheckCandidates,
+            info.ownDropCheckCandidates,
+            info.ownDropThreatmateCandidates,
+            info.opponentEscapeCount,
+            info.opponentKingPressure,
+          ),
+        },
+        opponent: {
+          text: this.attackContinuityText(
+            info.opponentCheckCandidates,
+            0,
+            info.opponentDropCheckCandidates,
+            info.opponentDropThreatmateCandidates,
+            info.ownEscapeCount,
+            info.ownKingPressure,
+            "自玉",
+          ),
+          status: this.attackContinuityStatus(
+            info.opponentCheckCandidates,
+            0,
+            info.opponentDropCheckCandidates,
+            info.opponentDropThreatmateCandidates,
+            info.ownEscapeCount,
+            info.ownKingPressure,
+          ),
+        },
+        evidence: "legalMoves",
+      },
+    ];
+  }
+
+  private ownKingStateEvaluation(info: SpeedInfo): ThinkingGuideSideEvaluation {
+    if (info.engine?.scoreMate !== undefined && info.engine.scoreMate < 0) {
+      return { text: `${Math.abs(info.engine.scoreMate)}手詰みが見えています`, status: "very-bad" };
+    }
+    if (info.opponentMateInOneCandidates !== 0) {
+      return { text: "一手詰み候補があります", status: "very-bad" };
+    }
+    if (info.ownChecked) {
+      return { text: "王手がかかっています", status: "very-bad" };
+    }
+    if (info.opponentForcedThreatmateCandidates !== 0) {
+      return {
+        text: `相手の一手必至候補が${info.opponentForcedThreatmateCandidates}手あります`,
+        status: "very-bad",
+      };
+    }
+    if (info.opponentThreatmateCandidates !== 0) {
+      return {
+        text: `相手の詰めろ候補が${info.opponentThreatmateCandidates}手あります`,
+        status: "bad",
+      };
+    }
+    if (
+      info.opponentCheckCandidates === 0 &&
+      info.opponentThreatmateCandidates === 0 &&
+      info.ownEscapeCount >= 2 &&
+      info.ownKingPressure <= 1
+    ) {
+      return { text: "相手の王手候補はなく、一手詰めろもかかりにくい形", status: "good" };
+    }
+    return {
+      text: `逃げ道${info.ownEscapeCount}か所、相手の王手候補${info.opponentCheckCandidates}手、詰めろ候補${info.opponentThreatmateCandidates}手`,
+      status: statusFromScore(
+        info.ownEscapeCount * 45 -
+          info.opponentCheckCandidates * 55 -
+          info.opponentThreatmateCandidates * 75 -
+          info.ownKingPressure * 30,
+      ),
+    };
+  }
+
+  private opponentKingStateEvaluation(info: SpeedInfo): ThinkingGuideSideEvaluation {
+    if (info.engine?.scoreMate !== undefined && info.engine.scoreMate > 0) {
+      return { text: `${Math.abs(info.engine.scoreMate)}手詰みがあります`, status: "very-bad" };
+    }
+    if (info.ownMateInOneCandidates !== 0) {
+      return { text: "一手詰み候補があります", status: "very-bad" };
+    }
+    if (info.opponentChecked) {
+      return { text: "王手がかかっています", status: "very-bad" };
+    }
+    if (info.ownForcedThreatmateCandidates !== 0) {
+      return {
+        text: `自分の一手必至候補が${info.ownForcedThreatmateCandidates}手あります`,
+        status: "very-bad",
+      };
+    }
+    if (info.ownThreatmateCandidates !== 0) {
+      return {
+        text: `自分の詰めろ候補が${info.ownThreatmateCandidates}手あります`,
+        status: "bad",
+      };
+    }
+    if (
+      info.ownCheckCandidates === 0 &&
+      info.ownThreatmateCandidates === 0 &&
+      info.opponentEscapeCount >= 2 &&
+      info.opponentKingPressure <= 1
+    ) {
+      return { text: "自分の王手候補はなく、一手詰めろもかかりにくい形", status: "good" };
+    }
+    return {
+      text: `逃げ道${info.opponentEscapeCount}か所、自分の王手候補${info.ownCheckCandidates}手、詰めろ候補${info.ownThreatmateCandidates}手`,
+      status: statusFromScore(
+        info.opponentEscapeCount * 45 -
+          info.ownCheckCandidates * 55 -
+          info.ownThreatmateCandidates * 75 -
+          info.opponentKingPressure * 30,
+      ),
+    };
+  }
+
+  private attackContinuityText(
+    checkCandidates: number,
+    forcingCheckCandidates: number,
+    dropCheckCandidates: number,
+    dropThreatmateCandidates: number,
+    targetEscapeCount: number,
+    targetPressure: number,
+    targetLabel: string,
+  ): string {
+    if (
+      checkCandidates === 0 &&
+      targetPressure === 0 &&
+      dropCheckCandidates === 0 &&
+      dropThreatmateCandidates === 0
+    ) {
+      return "攻めれていない";
+    }
+    const attackPieceText =
+      targetPressure >= 3
+        ? "3枚以上の攻め"
+        : targetPressure === 2
+          ? "2枚の攻め"
+          : targetPressure === 1
+            ? "1枚の攻めで細い"
+            : "王手候補中心の攻め";
+    const forcingText =
+      forcingCheckCandidates === 0 ? "" : `、応手が少ない王手${forcingCheckCandidates}手`;
+    const dropTexts = [
+      dropCheckCandidates === 0 ? undefined : `持ち駒の王手${dropCheckCandidates}手`,
+      dropThreatmateCandidates === 0
+        ? undefined
+        : `持ち駒の詰めろ候補${dropThreatmateCandidates}手`,
+    ].filter((text): text is string => !!text);
+    const dropText = dropTexts.length === 0 ? "" : `、${dropTexts.join("・")}`;
+    return `${attackPieceText}、王手候補${checkCandidates}手${forcingText}${dropText}、${targetLabel}の逃げ道${targetEscapeCount}か所`;
+  }
+
+  private attackContinuityStatus(
+    checkCandidates: number,
+    forcingCheckCandidates: number,
+    dropCheckCandidates: number,
+    dropThreatmateCandidates: number,
+    targetEscapeCount: number,
+    targetPressure: number,
+  ): ThinkingGuideSideStatus {
+    const score =
+      checkCandidates * 35 +
+      forcingCheckCandidates * 55 +
+      dropCheckCandidates * 35 +
+      dropThreatmateCandidates * 55 +
+      targetPressure * 25 -
+      targetEscapeCount * 30;
+    if (
+      checkCandidates === 0 &&
+      targetPressure === 0 &&
+      dropCheckCandidates === 0 &&
+      dropThreatmateCandidates === 0
+    ) {
+      return "bad";
+    }
+    return statusFromScore(score);
   }
 
   private safetyEvidence(own: CastleInfo, enemy: CastleInfo): string[] {
@@ -629,6 +1279,26 @@ export class ThinkingGuideAnalyzer {
         `自玉に一手詰み候補が${info.opponentMateInOneCandidates}手あるため、受けが最優先です。`,
       );
     }
+    if (info.ownThreatmateCandidates !== 0) {
+      evidence.push(
+        `相手玉へ、放置すると一手詰みになる詰めろ候補が${info.ownThreatmateCandidates}手あります。`,
+      );
+    }
+    if (info.opponentThreatmateCandidates !== 0) {
+      evidence.push(
+        `自玉に、放置すると一手詰みになる詰めろ候補が${info.opponentThreatmateCandidates}手あります。`,
+      );
+    }
+    if (info.ownForcedThreatmateCandidates !== 0) {
+      evidence.push(
+        `相手のどの応手にも一手詰みが残る一手必至候補が${info.ownForcedThreatmateCandidates}手あります。`,
+      );
+    }
+    if (info.opponentForcedThreatmateCandidates !== 0) {
+      evidence.push(
+        `自玉に、どの応手でも一手詰みが残る一手必至候補が${info.opponentForcedThreatmateCandidates}手あります。`,
+      );
+    }
     evidence.push(
       `手番側の王手候補は${info.ownCheckCandidates}手、相手側の王手候補は${info.opponentCheckCandidates}手です。`,
     );
@@ -640,14 +1310,28 @@ export class ThinkingGuideAnalyzer {
         `相手の応手が少ない王手候補は${info.forcingCheckCandidates}手あり、攻めを継続できる可能性があります。`,
       );
     }
+    if (info.ownDropCheckCandidates !== 0 || info.ownDropThreatmateCandidates !== 0) {
+      evidence.push(
+        `持ち駒投入後の攻めは、王手${info.ownDropCheckCandidates}手、詰めろ候補${info.ownDropThreatmateCandidates}手です。`,
+      );
+    }
+    if (info.opponentDropCheckCandidates !== 0 || info.opponentDropThreatmateCandidates !== 0) {
+      evidence.push(
+        `相手の持ち駒投入後の攻めは、王手${info.opponentDropCheckCandidates}手、詰めろ候補${info.opponentDropThreatmateCandidates}手です。`,
+      );
+    }
     if (
       info.ownMateInOneCandidates === 0 &&
       info.opponentMateInOneCandidates === 0 &&
+      info.ownThreatmateCandidates === 0 &&
+      info.opponentThreatmateCandidates === 0 &&
+      info.ownForcedThreatmateCandidates === 0 &&
+      info.opponentForcedThreatmateCandidates === 0 &&
       info.engine?.scoreMate === undefined
     ) {
       evidence.push(
         info.engine
-          ? "USI解析は接続済みですが、短手数の詰みはまだ確認できていません。王手候補だけでは速度優勢と断定しません。"
+          ? "USI解析は接続済みですが、詰みは見つかっていません。王手候補だけでは速度優勢と断定しません。"
           : "USI解析が未接続なので、王手候補だけでは速度優勢と断定しません。",
       );
     }
@@ -655,10 +1339,13 @@ export class ThinkingGuideAnalyzer {
       evidence.push("自玉は王手候補が多く逃げ道も少ないため、受けを確認したい形です。");
     } else if (
       info.opponentCheckCandidates === 0 &&
+      info.opponentThreatmateCandidates === 0 &&
       info.ownEscapeCount >= 2 &&
       info.ownKingPressure <= 1
     ) {
-      evidence.push("短い確認では自玉はかなり安全で、相手玉への詰めろ作りを考えやすい形です。");
+      evidence.push(
+        "自玉への王手候補はなく、一手詰めろもかかりにくいため、相手玉への詰めろ作りを考えやすい形です。",
+      );
     }
     if (info.ownCheckCandidates >= 2 && info.opponentEscapeCount <= 1) {
       evidence.push("相手玉は逃げ道が少なく、王手や詰めろ候補を探す価値があります。");
@@ -686,11 +1373,19 @@ export class ThinkingGuideAnalyzer {
       opponentCheckCandidates: this.countLegalCheckCandidates(position, opponent),
       ownMateInOneCandidates: this.countMateInOneCandidates(position, color),
       opponentMateInOneCandidates: this.countMateInOneCandidates(position, opponent),
+      ownThreatmateCandidates: this.countThreatmateCandidates(position, color),
+      opponentThreatmateCandidates: this.countThreatmateCandidates(position, opponent),
+      ownForcedThreatmateCandidates: this.countForcedThreatmateCandidates(position, color),
+      opponentForcedThreatmateCandidates: this.countForcedThreatmateCandidates(position, opponent),
       ownEscapeCount: this.countKingEscapes(position, color),
       opponentEscapeCount: this.countKingEscapes(position, opponent),
       ownKingPressure: this.kingPressure(position, color),
       opponentKingPressure: this.kingPressure(position, opponent),
       forcingCheckCandidates: this.countForcingCheckCandidates(position, color),
+      ownDropCheckCandidates: this.countHandDropCheckCandidates(position, color),
+      opponentDropCheckCandidates: this.countHandDropCheckCandidates(position, opponent),
+      ownDropThreatmateCandidates: this.countHandDropThreatmateCandidates(position, color),
+      opponentDropThreatmateCandidates: this.countHandDropThreatmateCandidates(position, opponent),
       engine: this.engineSpeedInfo(position, context),
     };
   }
@@ -819,6 +1514,7 @@ export class ThinkingGuideAnalyzer {
       advantageClass: `advantage-${advantage}`,
       value: t.thinkingGuideAdvantage[advantage],
       detail: detailText(factor, analysis),
+      comparisons: analysis.comparisons,
     };
   }
 
@@ -917,6 +1613,228 @@ export class ThinkingGuideAnalyzer {
     return undefined;
   }
 
+  private kingLineWeaknessTexts(position: ImmutablePosition, color: Color): string[] {
+    const king = position.board.findKing(color);
+    if (!king) {
+      return [];
+    }
+    const opponent = reverseColor(color);
+    const diagonalWeakness = this.diagonalDirections().some(([fileStep, rankStep]) => {
+      const square = new Square(king.file + fileStep, king.rank + rankStep);
+      if (!square.valid || !position.board.hasPower(square, opponent)) {
+        return false;
+      }
+      const piece = position.board.at(square);
+      return piece?.color !== color || !this.isDefenderPiece(piece.type);
+    });
+    const majorLineWeakness = this.majorLineWeaknessText(position, color, king);
+    const knightWeakness = this.knightAttackWeaknessText(position, color, king);
+    const weaknesses: string[] = [];
+    if (diagonalWeakness) {
+      weaknesses.push("こびんに相手の利きがあります");
+    }
+    if (majorLineWeakness) {
+      weaknesses.push(majorLineWeakness);
+    }
+    if (knightWeakness) {
+      weaknesses.push(knightWeakness);
+    }
+    return weaknesses;
+  }
+
+  private majorLineWeaknessText(
+    position: ImmutablePosition,
+    color: Color,
+    king: Square,
+  ): string | undefined {
+    const lines = [
+      ...this.orthogonalDirections().map(
+        ([fileStep, rankStep]) => [fileStep, rankStep, [PieceType.ROOK, PieceType.DRAGON]] as const,
+      ),
+      ...this.diagonalDirections().map(
+        ([fileStep, rankStep]) =>
+          [fileStep, rankStep, [PieceType.BISHOP, PieceType.HORSE]] as const,
+      ),
+    ];
+    for (const [fileStep, rankStep, pieceTypes] of lines) {
+      const result = this.majorLineWeaknessOnRay(
+        position,
+        color,
+        king,
+        fileStep,
+        rankStep,
+        pieceTypes,
+      );
+      if (result) {
+        return result;
+      }
+    }
+    return undefined;
+  }
+
+  private majorLineWeaknessOnRay(
+    position: ImmutablePosition,
+    color: Color,
+    king: Square,
+    fileStep: number,
+    rankStep: number,
+    pieceTypes: readonly PieceType[],
+  ): string | undefined {
+    const blockSquares: Square[] = [];
+    for (
+      let file = king.file + fileStep, rank = king.rank + rankStep;
+      file >= 1 && file <= 9 && rank >= 1 && rank <= 9;
+      file += fileStep, rank += rankStep
+    ) {
+      const square = new Square(file, rank);
+      const piece = position.board.at(square);
+      if (!piece) {
+        blockSquares.push(square);
+        continue;
+      }
+      if (piece.color !== color && pieceTypes.includes(piece.type)) {
+        const blockableWithPawn =
+          position.hand(color).count(PieceType.PAWN) !== 0 &&
+          blockSquares.some((blockSquare) =>
+            this.isLegalDrop(position, color, PieceType.PAWN, blockSquare),
+          );
+        const suffix = blockableWithPawn ? "（歩で止められる筋）" : "（歩では受けにくい筋）";
+        return `玉のラインに相手の大駒があります${suffix}`;
+      }
+      return undefined;
+    }
+    return undefined;
+  }
+
+  private knightAttackWeaknessText(
+    position: ImmutablePosition,
+    color: Color,
+    king: Square,
+  ): string | undefined {
+    const opponent = reverseColor(color);
+    const kingZone = new Set(this.neighborsIncludingSelf(king).map((square) => square.index));
+    let attacksKing = false;
+    let attacksKingZone = false;
+    for (const from of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(from);
+      if (piece?.color !== opponent || piece.type !== PieceType.KNIGHT) {
+        continue;
+      }
+      for (const attack of this.knightAttackSquares(from, opponent)) {
+        if (attack.equals(king)) {
+          attacksKing = true;
+        }
+        if (kingZone.has(attack.index)) {
+          attacksKingZone = true;
+        }
+      }
+    }
+    if (attacksKing) {
+      return "玉に相手桂の利きがあります";
+    }
+    if (attacksKingZone) {
+      return "玉周辺に相手桂の利きがあります";
+    }
+    return undefined;
+  }
+
+  private majorLineAttackInfo(
+    position: ImmutablePosition,
+    color: Color,
+    opponent: Color,
+  ): Pick<ActivityInfo, "majorLineAttackTargets" | "majorLineAttackPieces"> {
+    const opponentKing = position.board.findKing(opponent);
+    if (!opponentKing) {
+      return { majorLineAttackTargets: 0, majorLineAttackPieces: [] };
+    }
+    const targetZone = new Set(
+      this.neighborsIncludingSelf(opponentKing).map((square) => square.index),
+    );
+    let targets = 0;
+    const pieces = new Set<string>();
+    for (const from of position.board.listNonEmptySquares()) {
+      const piece = position.board.at(from);
+      if (
+        piece?.color !== color ||
+        ![PieceType.ROOK, PieceType.BISHOP, PieceType.HORSE, PieceType.DRAGON].includes(piece.type)
+      ) {
+        continue;
+      }
+      for (const [fileStep, rankStep] of this.majorPieceLineDirections(piece.type)) {
+        if (this.rayReachesZone(position, from, color, fileStep, rankStep, targetZone)) {
+          targets += 1;
+          pieces.add(displayPieceName(piece.type));
+        }
+      }
+    }
+    return { majorLineAttackTargets: targets, majorLineAttackPieces: [...pieces] };
+  }
+
+  private rayReachesZone(
+    position: ImmutablePosition,
+    from: Square,
+    color: Color,
+    fileStep: number,
+    rankStep: number,
+    targetZone: Set<number>,
+  ): boolean {
+    for (
+      let file = from.file + fileStep, rank = from.rank + rankStep;
+      file >= 1 && file <= 9 && rank >= 1 && rank <= 9;
+      file += fileStep, rank += rankStep
+    ) {
+      const square = new Square(file, rank);
+      const piece = position.board.at(square);
+      if (targetZone.has(square.index)) {
+        return !piece || piece.color !== color;
+      }
+      if (!piece) {
+        continue;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  private diagonalDirections(): Array<[number, number]> {
+    return [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ];
+  }
+
+  private orthogonalDirections(): Array<[number, number]> {
+    return [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+  }
+
+  private majorPieceLineDirections(pieceType: PieceType): Array<[number, number]> {
+    switch (pieceType) {
+      case PieceType.ROOK:
+      case PieceType.DRAGON:
+        return this.orthogonalDirections();
+      case PieceType.BISHOP:
+      case PieceType.HORSE:
+        return this.diagonalDirections();
+      default:
+        return [];
+    }
+  }
+
+  private knightAttackSquares(from: Square, color: Color): Square[] {
+    const rankStep = color === Color.BLACK ? -2 : 2;
+    return [
+      new Square(from.file - 1, from.rank + rankStep),
+      new Square(from.file + 1, from.rank + rankStep),
+    ].filter((square) => square.valid);
+  }
+
   private handDropInfo(position: ImmutablePosition, color: Color, opponent: Color) {
     const opponentKing = position.board.findKing(opponent);
     const ownKing = position.board.findKing(color);
@@ -929,7 +1847,9 @@ export class ThinkingGuideAnalyzer {
     let attackTargets = 0;
     let defenseTargets = 0;
     let thirdTargets = 0;
+    let attackMajorTargets = 0;
     const attackPieces: string[] = [];
+    const attackMajorPieces: string[] = [];
     const defensePieces: string[] = [];
     for (const pieceType of handPieceTypes) {
       if (position.hand(color).count(pieceType) === 0) {
@@ -954,6 +1874,10 @@ export class ThinkingGuideAnalyzer {
       }
       if (pieceAttackTargets !== 0) {
         attackPieces.push(displayPieceName(pieceType));
+        if (pieceType === PieceType.ROOK || pieceType === PieceType.BISHOP) {
+          attackMajorPieces.push(displayPieceName(pieceType));
+          attackMajorTargets += pieceAttackTargets;
+        }
       }
       if (pieceDefenseTargets !== 0) {
         defensePieces.push(displayPieceName(pieceType));
@@ -966,7 +1890,9 @@ export class ThinkingGuideAnalyzer {
       attackTargets,
       defenseTargets,
       thirdTargets,
+      attackMajorTargets,
       attackPieces,
+      attackMajorPieces,
       defensePieces,
     };
   }
@@ -1024,11 +1950,121 @@ export class ThinkingGuideAnalyzer {
     }).length;
   }
 
+  private countHandDropCheckCandidates(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
+    return this.listLegalMovesForSideToMove(workingPosition).filter(
+      (move) => this.isHandDropMove(move) && this.givesCheck(workingPosition, move),
+    ).length;
+  }
+
+  private countHandDropThreatmateCandidates(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
+    return this.threatmateCandidateMoves(workingPosition, color, {
+      dropOnly: true,
+      maxMoves: MAX_THREATMATE_CANDIDATE_MOVES,
+    }).filter((move) => {
+      const next = workingPosition.clone();
+      if (!next.doMove(move)) {
+        return false;
+      }
+      return this.hasMateInOneCandidate(next, color);
+    }).length;
+  }
+
   private countMateInOneCandidates(position: ImmutablePosition, color: Color): number {
     const workingPosition = this.positionWithColor(position, color);
     return this.listLegalMovesForSideToMove(workingPosition).filter((move) =>
       this.givesCheckmate(workingPosition, move),
     ).length;
+  }
+
+  private hasMateInOneCandidate(position: ImmutablePosition, color: Color): boolean {
+    const workingPosition = this.positionWithColor(position, color);
+    const cacheKey = `${workingPosition.sfen}:mate1:${color}`;
+    const cached = this.mateInOneCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const result = this.listLegalMovesForSideToMove(workingPosition).some((move) =>
+      this.givesCheckmate(workingPosition, move),
+    );
+    this.mateInOneCache.set(cacheKey, result);
+    return result;
+  }
+
+  // TODO: 厳密なゼット、複数手の詰めろ、複数手の必至はここでは扱わない。
+  // 現状は「合法手を1手進めた後の一手詰み」と「全合法応手後も残る一手詰み」だけを数える。
+  private countThreatmateCandidates(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
+    return this.threatmateCandidateMoves(workingPosition, color, {
+      dropOnly: false,
+      maxMoves: MAX_THREATMATE_CANDIDATE_MOVES,
+    }).filter((move) => {
+      const next = workingPosition.clone();
+      if (!next.doMove(move)) {
+        return false;
+      }
+      return this.hasMateInOneCandidate(next, color);
+    }).length;
+  }
+
+  private countForcedThreatmateCandidates(position: ImmutablePosition, color: Color): number {
+    const workingPosition = this.positionWithColor(position, color);
+    if (this.countHandPieces(workingPosition, color) > 4) {
+      return 0;
+    }
+    return this.threatmateCandidateMoves(workingPosition, color, {
+      dropOnly: false,
+      maxMoves: MAX_FORCED_THREATMATE_CANDIDATE_MOVES,
+    }).filter((move) => {
+      const next = workingPosition.clone();
+      if (!next.doMove(move) || !this.hasMateInOneCandidate(next, color)) {
+        return false;
+      }
+      const replies = this.listLegalMovesForSideToMove(next);
+      return (
+        replies.length !== 0 &&
+        replies.every((reply) => {
+          const afterReply = next.clone();
+          return afterReply.doMove(reply) && this.hasMateInOneCandidate(afterReply, color);
+        })
+      );
+    }).length;
+  }
+
+  private threatmateCandidateMoves(
+    position: ImmutablePosition,
+    color: Color,
+    options: { dropOnly: boolean; maxMoves: number },
+  ): Move[] {
+    const workingPosition = this.positionWithColor(position, color);
+    const opponentKing = workingPosition.board.findKing(reverseColor(color));
+    if (!opponentKing) {
+      return [];
+    }
+    const targetZone = this.threatmateTargetZone(opponentKing);
+    const moves = this.listLegalMovesForSideToMove(workingPosition).filter((move) => {
+      if (options.dropOnly && !this.isHandDropMove(move)) {
+        return false;
+      }
+      return !this.givesCheck(workingPosition, move) && targetZone.has(move.to.index);
+    });
+    return moves.slice(0, options.maxMoves);
+  }
+
+  private threatmateTargetZone(king: Square): Set<number> {
+    return new Set(
+      this.allSquares()
+        .filter(
+          (square) =>
+            Math.abs(square.file - king.file) <= 2 && Math.abs(square.rank - king.rank) <= 2,
+        )
+        .map((square) => square.index),
+    );
+  }
+
+  private isHandDropMove(move: Move): boolean {
+    return !(move.from instanceof Square);
   }
 
   private givesCheck(position: ImmutablePosition, move: Move): boolean {
@@ -1052,6 +2088,10 @@ export class ThinkingGuideAnalyzer {
   }
 
   private listLegalMovesForSideToMove(position: ImmutablePosition): Move[] {
+    const cached = this.legalMoveCache.get(position.sfen);
+    if (cached) {
+      return cached;
+    }
     const moves: Move[] = [];
     const seen = new Set<string>();
     const addMove = (move: Move | null) => {
@@ -1086,6 +2126,7 @@ export class ThinkingGuideAnalyzer {
         addMove(position.createMove(pieceType, to));
       }
     }
+    this.legalMoveCache.set(position.sfen, moves);
     return moves;
   }
 
@@ -1208,13 +2249,7 @@ export class ThinkingGuideAnalyzer {
   }
 
   private allSquares(): Square[] {
-    const squares: Square[] = [];
-    for (let file = 1; file <= 9; file++) {
-      for (let rank = 1; rank <= 9; rank++) {
-        squares.push(new Square(file, rank));
-      }
-    }
-    return squares;
+    return BOARD_SQUARES;
   }
 
   private neighborsIncludingSelf(square: Square): Square[] {
@@ -1245,6 +2280,22 @@ function toAdvantage(score: number): ThinkingGuideAdvantage {
     return ThinkingGuideAdvantage.BAD;
   }
   return ThinkingGuideAdvantage.EVEN;
+}
+
+function statusFromScore(score: number): ThinkingGuideSideStatus {
+  if (score >= 450) {
+    return "very-good";
+  }
+  if (score >= 120) {
+    return "good";
+  }
+  if (score <= -450) {
+    return "very-bad";
+  }
+  if (score <= -120) {
+    return "bad";
+  }
+  return "neutral";
 }
 
 function phaseName(phase: ThinkingGuidePhase): string {

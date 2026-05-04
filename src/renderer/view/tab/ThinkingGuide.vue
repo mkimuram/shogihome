@@ -30,6 +30,27 @@
             <span class="priority-badge">{{ t.priority }}: {{ item.priority }}</span>
           </div>
           <div class="status-value">{{ item.value }}</div>
+          <div class="comparison-table">
+            <div class="comparison-row comparison-head">
+              <div>評価軸</div>
+              <div>自分</div>
+              <div>相手</div>
+            </div>
+            <div v-for="comparison in item.comparisons" :key="comparison.id" class="comparison-row">
+              <div
+                class="comparison-label"
+                :class="`comparison-cell-${comparisonResultStatus(comparison)}`"
+              >
+                {{ comparison.label }}
+              </div>
+              <div class="comparison-side" :class="`comparison-cell-${comparison.self.status}`">
+                {{ comparison.self.text }}
+              </div>
+              <div class="comparison-side" :class="`comparison-cell-${comparison.opponent.status}`">
+                {{ comparison.opponent.text }}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -50,8 +71,10 @@
 import { t } from "@/common/i18n";
 import { ThinkingGuideAnalyzer, ThinkingGuideFactor } from "@/renderer/helpers/thinking_guide.js";
 import type {
+  ThinkingGuideComparison,
   ThinkingGuideContext,
   ThinkingGuideEngineLine,
+  ThinkingGuideSideStatus,
 } from "@/renderer/helpers/thinking_guide.js";
 import type {
   RecordCustomData,
@@ -189,6 +212,40 @@ function onToggleMateSearch() {
     store.showMateSearchDialog();
   }
 }
+
+function comparisonResultStatus(comparison: ThinkingGuideComparison): ThinkingGuideSideStatus {
+  const diff = statusScore(comparison.self.status) - statusScore(comparison.opponent.status);
+  if (diff >= 3) {
+    return "very-good";
+  }
+  if (diff >= 1) {
+    return "good";
+  }
+  if (diff <= -3) {
+    return "very-bad";
+  }
+  if (diff <= -1) {
+    return "bad";
+  }
+  return "neutral";
+}
+
+function statusScore(status: ThinkingGuideSideStatus): number {
+  switch (status) {
+    case "very-good":
+      return 2;
+    case "good":
+      return 1;
+    case "neutral":
+    case "thin":
+    case "unknown":
+      return 0;
+    case "bad":
+      return -1;
+    case "very-bad":
+      return -2;
+  }
+}
 </script>
 
 <style scoped>
@@ -240,15 +297,16 @@ function onToggleMateSearch() {
 .status-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 15px;
 }
 .status-item {
-  padding: 10px;
+  padding: 8px;
   border-radius: 6px;
   cursor: pointer;
   transition: background-color 0.2s;
   text-align: left;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 .status-item.selected {
   outline: 2px solid var(--main-color);
@@ -256,33 +314,45 @@ function onToggleMateSearch() {
 
 /* 優先順位別の枠線 */
 .priority-1 {
-  border: 4px double var(--text-color);
+  border: 4px double color-mix(in srgb, var(--text-color) 82%, var(--main-color));
 }
 .priority-2 {
-  border: 2px solid var(--text-color);
+  border: 2px solid color-mix(in srgb, var(--text-color) 78%, var(--main-color));
 }
 .priority-3 {
-  border: 1px dashed var(--text-color);
+  border: 1px dashed color-mix(in srgb, var(--text-color) 72%, var(--main-color));
 }
 .priority-4 {
-  border: 1px solid var(--text-separator-color);
+  border: 1px solid color-mix(in srgb, var(--text-separator-color) 65%, var(--text-color));
 }
 
 /* 有利・不利の背景色 (テーマへの親和性を高めるためrgbaを使用) */
 .advantage-very-good {
-  background-color: rgba(40, 167, 69, 0.2);
+  background-color: rgba(20, 128, 68, 0.24);
+  box-shadow:
+    inset 5px 0 0 #148044,
+    inset 0 0 0 1px rgba(20, 128, 68, 0.35);
 }
 .advantage-good {
-  background-color: rgba(40, 167, 69, 0.1);
+  background-color: rgba(20, 128, 68, 0.15);
+  box-shadow:
+    inset 5px 0 0 #2f9e44,
+    inset 0 0 0 1px rgba(20, 128, 68, 0.22);
 }
 .advantage-even {
   background-color: transparent;
 }
 .advantage-bad {
-  background-color: rgba(220, 53, 69, 0.1);
+  background-color: rgba(201, 42, 42, 0.15);
+  box-shadow:
+    inset 5px 0 0 #c92a2a,
+    inset 0 0 0 1px rgba(201, 42, 42, 0.22);
 }
 .advantage-very-bad {
-  background-color: rgba(220, 53, 69, 0.2);
+  background-color: rgba(201, 42, 42, 0.24);
+  box-shadow:
+    inset 5px 0 0 #a61e1e,
+    inset 0 0 0 1px rgba(201, 42, 42, 0.35);
 }
 
 .status-label {
@@ -298,7 +368,66 @@ function onToggleMateSearch() {
 }
 .status-value {
   font-weight: bold;
-  font-size: 1em;
+  font-size: 0.95em;
+  margin-bottom: 6px;
+}
+.comparison-table {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text-separator-color) 60%, var(--text-color));
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--text-separator-color) 65%, var(--text-color));
+  font-size: 0.74em;
+}
+.comparison-row {
+  display: grid;
+  grid-template-columns: minmax(58px, 0.5fr) minmax(0, 1.35fr) minmax(0, 1.35fr);
+  gap: 1px;
+  background-color: var(--text-separator-color);
+}
+.comparison-row > div {
+  min-width: 0;
+  padding: 4px 5px;
+  background-color: var(--text-bg-color);
+}
+.comparison-head > div {
+  background-color: color-mix(in srgb, var(--text-bg-color) 88%, var(--text-color));
+  color: var(--text-color);
+  font-weight: bold;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-separator-color) 55%, var(--text-color));
+}
+.comparison-label {
+  font-weight: bold;
+  border-left: 4px solid transparent;
+}
+.comparison-side {
+  border-left: 4px solid transparent;
+  line-height: 1.3;
+}
+.comparison-cell-very-good {
+  border-left-color: #148044;
+}
+.comparison-cell-good {
+  border-left-color: #2f9e44;
+}
+.comparison-cell-neutral,
+.comparison-cell-unknown {
+  border-left-color: color-mix(in srgb, var(--text-separator-color) 60%, var(--text-color));
+}
+.comparison-cell-thin {
+  border-left-color: #e67700;
+}
+.comparison-cell-bad {
+  border-left-color: #c92a2a;
+}
+.comparison-cell-very-bad {
+  border-left-color: #a61e1e;
+}
+@media (max-width: 960px) {
+  .status-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .detail-section {
