@@ -47,6 +47,7 @@ import { SCORE_MATE_INFINITE } from "@/common/game/usi.js";
 import api from "@/renderer/ipc/api.js";
 import { LogLevel } from "@/common/log.js";
 import { secondsToMMSS } from "@/common/helpers/time.js";
+import type { CandidateVerificationResultSet } from "@/renderer/helpers/thinking_guide_candidates.js";
 
 export enum SearchInfoSenderType {
   PLAYER,
@@ -80,6 +81,7 @@ export type RecordCustomData = {
   researchInfo3?: SearchInfo;
   researchInfo4?: SearchInfo;
   thinkingGuideMateSearchInfo?: ThinkingGuideMateSearchInfo;
+  thinkingGuideVerification?: CandidateVerificationResultSet;
 };
 
 type replaceRecordOption = {
@@ -849,6 +851,13 @@ export class RecordManager {
   updateThinkingGuideMateSearchInfo(searchInfo: ThinkingGuideMateSearchInfo): void {
     const data = (this.record.current.customData || {}) as RecordCustomData;
     data.thinkingGuideMateSearchInfo = searchInfo;
+    this._record.current.customData = data;
+    this.onUpdateCustomData();
+  }
+
+  updateThinkingGuideVerification(verification: CandidateVerificationResultSet): void {
+    const data = (this.record.current.customData || {}) as RecordCustomData;
+    data.thinkingGuideVerification = verification;
     this._record.current.customData = data;
     this.onUpdateCustomData();
   }

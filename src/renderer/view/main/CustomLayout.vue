@@ -73,6 +73,9 @@
         :show-legend="!!c.showLegend"
         @click-ply="(ply) => store.changePly(ply)"
       />
+      <div v-else-if="c.type === 'ThinkingGuide'" class="full tab-content">
+        <ThinkingGuide />
+      </div>
       <SimpleBoardView
         v-else-if="c.type === 'SimpleBoard'"
         :max-size="c.size"
@@ -108,6 +111,7 @@ import RecordPane from "./RecordPane.vue";
 import EngineAnalytics from "@/renderer/view/tab/EngineAnalytics.vue";
 import EvaluationChart from "@/renderer/view/tab/EvaluationChart.vue";
 import ElapsedTimeChart from "@/renderer/view/primitive/ElapsedTimeChart.vue";
+import ThinkingGuide from "@/renderer/view/tab/ThinkingGuide.vue";
 import ControlPane, { ControlGroup } from "./ControlPane.vue";
 import { useAppSettings } from "@/renderer/store/settings";
 import RecordComment from "@/renderer/view/tab/RecordComment.vue";

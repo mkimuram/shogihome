@@ -1,12 +1,96 @@
 import { describe, expect, it } from "vitest";
-import { InitialPositionSFEN, Position, Record } from "tsshogi";
+import { Color, InitialPositionSFEN, Position, Record } from "tsshogi";
 import {
+  normalizeThinkingGuideCandidates,
+  ThinkingGuideCandidateCategory,
   ThinkingGuideAdviceCategory,
   ThinkingGuideAdviceConfidence,
   ThinkingGuideAnalyzer,
+  ThinkingGuideEngineLine,
   ThinkingGuideFactor,
   ThinkingGuidePhase,
 } from "@/renderer/helpers/thinking_guide";
+
+describe("normalizeThinkingGuideCandidates", () => {
+  const initialPosition = () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    return position;
+  };
+
+  it("normalizes MultiPV lines in rank order", () => {
+    const position = initialPosition();
+    const candidates = normalizeThinkingGuideCandidates(position, [
+      engineLine({ multiPV: 2, score: 80, usiPV: ["2g2f"] }),
+      engineLine({ multiPV: 1, score: 120, usiPV: ["7g7f"] }),
+      engineLine({ multiPV: 3, score: 50, usiPV: ["6g6f"] }),
+    ]);
+
+    expect(candidates.map((candidate) => candidate.moveUSI)).toEqual(["7g7f", "2g2f", "6g6f"]);
+    expect(candidates.map((candidate) => candidate.rank)).toEqual([1, 2, 3]);
+  });
+
+  it("deduplicates candidates by the first move", () => {
+    const position = initialPosition();
+    const candidates = normalizeThinkingGuideCandidates(position, [
+      engineLine({ multiPV: 1, score: 120, usiPV: ["7g7f"] }),
+      engineLine({ multiPV: 2, score: 110, usiPV: ["7g7f", "3c3d"] }),
+      engineLine({ multiPV: 3, score: 90, usiPV: ["2g2f"] }),
+    ]);
+
+    expect(candidates.map((candidate) => candidate.moveUSI)).toEqual(["7g7f", "2g2f"]);
+  });
+
+  it("filters stale positions, empty PVs, and illegal first moves", () => {
+    const position = initialPosition();
+    const candidates = normalizeThinkingGuideCandidates(position, [
+      engineLine({ position: "4k4/9/9/9/9/9/9/9/4K4 b - 1", score: 120, usiPV: ["7g7f"] }),
+      engineLine({ score: 110 }),
+      engineLine({ score: 100, usiPV: ["5a5b"] }),
+      engineLine({ score: 90, usiPV: ["2g2f"] }),
+    ]);
+
+    expect(candidates.map((candidate) => candidate.moveUSI)).toEqual(["2g2f"]);
+  });
+
+  it("classifies candidates by score difference and excludes large drops", () => {
+    const position = initialPosition();
+    const candidates = normalizeThinkingGuideCandidates(position, [
+      engineLine({ multiPV: 1, score: 1000, usiPV: ["7g7f"] }),
+      engineLine({ multiPV: 2, score: 760, usiPV: ["2g2f"] }),
+      engineLine({ multiPV: 3, score: 650, usiPV: ["6g6f"] }),
+      engineLine({ multiPV: 4, score: 350, usiPV: ["1g1f"] }),
+    ]);
+
+    expect(candidates.map((candidate) => [candidate.moveUSI, candidate.category])).toEqual([
+      ["7g7f", ThinkingGuideCandidateCategory.RECOMMENDED],
+      ["2g2f", ThinkingGuideCandidateCategory.RECOMMENDED],
+      ["6g6f", ThinkingGuideCandidateCategory.CAUTION],
+    ]);
+  });
+
+  it("prioritizes mate scores over centipawn scores and excludes self-mate lines", () => {
+    const position = initialPosition();
+    const candidates = normalizeThinkingGuideCandidates(position, [
+      engineLine({ multiPV: 1, score: 2000, usiPV: ["7g7f"] }),
+      engineLine({ multiPV: 2, scoreMate: 5, usiPV: ["2g2f"] }),
+      engineLine({ multiPV: 3, scoreMate: -3, usiPV: ["6g6f"] }),
+    ]);
+
+    expect(candidates.map((candidate) => candidate.moveUSI)).toEqual(["2g2f"]);
+    expect(candidates[0].scoreText).toBe("5手詰み");
+    expect(candidates[0].category).toBe(ThinkingGuideCandidateCategory.RECOMMENDED);
+  });
+
+  function engineLine(line: ThinkingGuideEngineLine): ThinkingGuideEngineLine {
+    return {
+      sourceLabel: "テストエンジン",
+      position: InitialPositionSFEN.STANDARD,
+      depth: 10,
+      ...line,
+    };
+  }
+});
 
 describe("ThinkingGuideAnalyzer", () => {
   it("prioritizes king safety in the initial position", () => {
@@ -35,6 +119,40 @@ describe("ThinkingGuideAnalyzer", () => {
 
     expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.MATERIAL)?.value).toBe(
       "有利",
+    );
+  });
+
+  it("uses black perspective when perspectiveColor is BLACK", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 w L 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      perspectiveColor: Color.BLACK,
+    });
+
+    expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.MATERIAL)?.value).toBe(
+      "有利",
+    );
+  });
+
+  it("uses white perspective when perspectiveColor is WHITE", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 b L 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      perspectiveColor: Color.WHITE,
+    });
+
+    expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.MATERIAL)?.value).toBe(
+      "やや不利",
+    );
+  });
+
+  it("defaults to side-to-move perspective", () => {
+    const position = new Position();
+    position.resetBySFEN("4k4/9/9/9/9/9/9/9/4K4 w L 1");
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position));
+
+    expect(guide.items.find((item) => item.factor === ThinkingGuideFactor.MATERIAL)?.value).toBe(
+      "やや不利",
     );
   });
 
@@ -363,6 +481,20 @@ describe("ThinkingGuideAnalyzer", () => {
     expect(speed?.detail).toContain("テストエンジン");
     expect(speed?.detail).toContain("5手詰み");
     expect(speed?.detail).not.toContain("詰み探索結果は未接続");
+  });
+
+  it("does not mix side-to-move engine evidence into non-turn perspective speed", () => {
+    const position = new Position();
+    position.resetBySFEN(InitialPositionSFEN.STANDARD);
+    const guide = new ThinkingGuideAnalyzer().analyze(new Record(position), {
+      perspectiveColor: Color.WHITE,
+      engineLines: [{ sourceLabel: "テストエンジン", depth: 12, scoreMate: 5 }],
+    });
+    const speed = guide.items.find((item) => item.factor === ThinkingGuideFactor.SPEED);
+
+    expect(speed?.value).toBe("互角");
+    expect(speed?.detail).not.toContain("テストエンジン");
+    expect(speed?.detail).not.toContain("5手詰み");
   });
 
   it("uses persisted go mate no-mate result as connected speed information", () => {

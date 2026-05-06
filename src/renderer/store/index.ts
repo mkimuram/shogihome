@@ -57,6 +57,7 @@ import { SearchInfo } from "@/renderer/players/player.js";
 import { useAppSettings } from "./settings.js";
 import { t } from "@/common/i18n/index.js";
 import { MateSearchManager } from "./mate.js";
+import { ThinkingGuideVerificationManager } from "./thinking_guide_verification.js";
 import { detectUnsupportedRecordProperties } from "@/renderer/helpers/record.js";
 import {
   RecordFileFormat,
@@ -72,6 +73,7 @@ import { clearURLParams, loadRecordForWebApp, saveRecordForWebApp } from "./weba
 import { CommentBehavior } from "@/common/settings/comment.js";
 import { Attachment, ListItem } from "@/common/message.js";
 import { ParallelGameManager, ParallelGameProgress } from "@/renderer/game/parallel.js";
+import { ThinkingGuideEngineLine } from "@/renderer/helpers/thinking_guide_candidates.js";
 
 type CandidateMove = {
   move: Move;
@@ -165,7 +167,12 @@ class Store {
   private csaGameManager = new CSAGameManager(this.recordManager, this.blackClock, this.whiteClock);
   private analysisManager = new AnalysisManager(this.recordManager);
   private mateSearchManager = new MateSearchManager();
+  private thinkingGuideVerificationManager = new ThinkingGuideVerificationManager();
   private mateSearchEngineName?: string;
+  private thinkingGuideVerificationRunning = false;
+  private thinkingGuideVerificationEnabled = false;
+  private thinkingGuideVerificationRunId = 0;
+  private thinkingGuideVerificationStartedSfen?: string;
   private _researchState = ResearchState.IDLE;
   private researchManager = new ResearchManager();
   private _reactive: UnwrapNestedRefs<Store>;
@@ -182,6 +189,7 @@ class Store {
         this.onChangePositionHandlers.forEach((handler) => handler());
         saveRecordForWebApp(this.record);
         this.updateResearchPosition();
+        this.closeThinkingGuideVerificationJob();
       })
       .on("updateTree", () => {
         this.onUpdateRecordTreeHandlers.forEach((handler) => handler());
@@ -245,6 +253,9 @@ class Store {
       .on("notImplemented", this.onNotImplemented.bind(refs))
       .on("noMate", this.onNoMate.bind(refs))
       .on("error", this.onCheckmateError.bind(refs));
+    this.thinkingGuideVerificationManager.on("error", (e) => {
+      useErrorStore().add(e);
+    });
     setOnStartSearchHandler(this.endUSIIteration.bind(refs));
     setOnUpdateUSIInfoHandler(this.updateUSIInfo.bind(refs));
   }
@@ -1052,6 +1063,79 @@ class Store {
     this.mateSearchManager.close();
     this.mateSearchEngineName = undefined;
     this._appState = AppState.NORMAL;
+  }
+
+  get isThinkingGuideVerificationRunning(): boolean {
+    return this.thinkingGuideVerificationRunning;
+  }
+
+  get isThinkingGuideVerificationEnabled(): boolean {
+    return this.thinkingGuideVerificationEnabled;
+  }
+
+  startThinkingGuideVerification(initialMultiPV: ThinkingGuideEngineLine[]): void {
+    this.thinkingGuideVerificationEnabled = true;
+    if (this.thinkingGuideVerificationRunning || useBusyState().isBusy) {
+      return;
+    }
+    const targetSfen = this.recordManager.record.position.sfen;
+    if (this.thinkingGuideVerificationStartedSfen === targetSfen) {
+      return;
+    }
+    if (initialMultiPV.length === 0) {
+      return;
+    }
+    const runId = ++this.thinkingGuideVerificationRunId;
+    this.thinkingGuideVerificationStartedSfen = targetSfen;
+    this.thinkingGuideVerificationRunning = true;
+    Promise.all([api.loadResearchSettings(), api.loadMateSearchSettings()])
+      .then(([researchSettings, mateSearchSettings]) => {
+        if (!researchSettings.usi || !mateSearchSettings.usi) {
+          throw new Error(t.engineNotSelected);
+        }
+        return this.thinkingGuideVerificationManager.start(
+          researchSettings,
+          mateSearchSettings,
+          this.recordManager.record,
+          initialMultiPV,
+        );
+      })
+      .then((verification) => {
+        if (
+          this.recordManager.record.position.sfen === targetSfen &&
+          runId === this.thinkingGuideVerificationRunId
+        ) {
+          this.recordManager.updateThinkingGuideVerification(verification);
+        }
+      })
+      .catch((e) => {
+        if (
+          this.thinkingGuideVerificationRunning &&
+          runId === this.thinkingGuideVerificationRunId
+        ) {
+          useErrorStore().add(e);
+        }
+      })
+      .finally(() => {
+        if (runId === this.thinkingGuideVerificationRunId) {
+          this.thinkingGuideVerificationRunning = false;
+        }
+      });
+  }
+
+  stopThinkingGuideVerification(): void {
+    this.thinkingGuideVerificationEnabled = false;
+    this.thinkingGuideVerificationStartedSfen = undefined;
+    this.closeThinkingGuideVerificationJob();
+  }
+
+  private closeThinkingGuideVerificationJob(): void {
+    if (!this.thinkingGuideVerificationRunning) {
+      return;
+    }
+    this.thinkingGuideVerificationRunId++;
+    this.thinkingGuideVerificationManager.close();
+    this.thinkingGuideVerificationRunning = false;
   }
 
   private onCheckmate(moves: Move[]): void {

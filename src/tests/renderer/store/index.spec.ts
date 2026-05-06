@@ -28,6 +28,8 @@ import { useConfirmationStore } from "@/renderer/store/confirm.js";
 import { RecordFileFormat } from "@/common/file/record.js";
 import { mateSearchSettings } from "@/tests/mock/mate.js";
 import { MateSearchManager } from "@/renderer/store/mate.js";
+import { ThinkingGuideVerificationManager } from "@/renderer/store/thinking_guide_verification.js";
+import { CandidateVerificationResultSet } from "@/renderer/helpers/thinking_guide_candidates.js";
 
 vi.mock("@/renderer/devices/audio.js");
 vi.mock("@/renderer/ipc/api.js");
@@ -36,6 +38,7 @@ vi.mock("@/renderer/game/csa.js");
 vi.mock("@/renderer/players/usi.js");
 vi.mock("@/renderer/store/analysis.js");
 vi.mock("@/renderer/store/mate.js");
+vi.mock("@/renderer/store/thinking_guide_verification.js");
 
 const mockAudio = audio as Mocked<typeof audio>;
 const mockAPI = api as Mocked<API>;
@@ -44,6 +47,9 @@ const mockCSAGameManager = CSAGameManager as MockedClass<typeof CSAGameManager>;
 const mockUSIPlayer = USIPlayer as MockedClass<typeof USIPlayer>;
 const mockAnalysisManager = AnalysisManager as MockedClass<typeof AnalysisManager>;
 const mockMateSearchManager = MateSearchManager as MockedClass<typeof MateSearchManager>;
+const mockThinkingGuideVerificationManager = ThinkingGuideVerificationManager as MockedClass<
+  typeof ThinkingGuideVerificationManager
+>;
 
 const sampleKIF = `
 手合割：平手
@@ -150,6 +156,7 @@ describe("store/index", () => {
     mockCSAGameManager.prototype.on.mockReturnThis();
     mockAnalysisManager.prototype.on.mockReturnThis();
     mockMateSearchManager.prototype.on.mockReturnThis();
+    mockThinkingGuideVerificationManager.prototype.on.mockReturnThis();
   });
 
   afterEach(async () => {
@@ -536,6 +543,121 @@ describe("store/index", () => {
     expect(mockAPI.saveMateSearchSettings).toBeCalledWith(mateSearchSettings);
     expect(mockMateSearchManager.prototype.start).toBeCalledTimes(1);
     expect(mockMateSearchManager.prototype.start.mock.calls[0][0]).toBe(mateSearchSettings);
+  });
+
+  it("startThinkingGuideVerification/success", async () => {
+    mockAPI.loadResearchSettings.mockResolvedValue(researchSettings);
+    mockAPI.loadMateSearchSettings.mockResolvedValue(mateSearchSettings);
+    const store = createStore();
+    const verification: CandidateVerificationResultSet = {
+      sfen: store.record.position.sfen,
+      initialMultiPV: [],
+      candidates: [],
+    };
+    mockThinkingGuideVerificationManager.prototype.start.mockResolvedValue(verification);
+
+    store.startThinkingGuideVerification([
+      { position: store.record.position.sfen, multiPV: 1, score: 120, usiPV: ["7g7f"] },
+    ]);
+    expect(store.isThinkingGuideVerificationEnabled).toBeTruthy();
+    expect(store.isThinkingGuideVerificationRunning).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(store.isThinkingGuideVerificationEnabled).toBeTruthy();
+    expect(store.isThinkingGuideVerificationRunning).toBeFalsy();
+    expect(mockAPI.loadResearchSettings).toBeCalledTimes(1);
+    expect(mockAPI.loadMateSearchSettings).toBeCalledTimes(1);
+    expect(mockThinkingGuideVerificationManager.prototype.start).toBeCalledTimes(1);
+    expect(
+      (store.record.current.customData as RecordCustomData).thinkingGuideVerification,
+    ).toStrictEqual(verification);
+  });
+
+  it("stopThinkingGuideVerification", async () => {
+    mockAPI.loadResearchSettings.mockResolvedValue(researchSettings);
+    mockAPI.loadMateSearchSettings.mockResolvedValue(mateSearchSettings);
+    mockThinkingGuideVerificationManager.prototype.start.mockReturnValue(new Promise(() => {}));
+    const store = createStore();
+
+    store.startThinkingGuideVerification([
+      { position: store.record.position.sfen, multiPV: 1, score: 120, usiPV: ["7g7f"] },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(store.isThinkingGuideVerificationEnabled).toBeTruthy();
+    expect(store.isThinkingGuideVerificationRunning).toBeTruthy();
+    store.stopThinkingGuideVerification();
+
+    expect(store.isThinkingGuideVerificationEnabled).toBeFalsy();
+    expect(store.isThinkingGuideVerificationRunning).toBeFalsy();
+    expect(mockThinkingGuideVerificationManager.prototype.close).toBeCalledTimes(1);
+  });
+
+  it("keeps thinking guide verification enabled after position change", async () => {
+    mockAPI.loadResearchSettings.mockResolvedValue(researchSettings);
+    mockAPI.loadMateSearchSettings.mockResolvedValue(mateSearchSettings);
+    mockThinkingGuideVerificationManager.prototype.start.mockReturnValue(new Promise(() => {}));
+    const store = createStore();
+
+    store.startThinkingGuideVerification([
+      { position: store.record.position.sfen, multiPV: 1, score: 120, usiPV: ["7g7f"] },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve));
+    store.doMove(store.record.position.createMoveByUSI("7g7f") as Move);
+
+    expect(store.isThinkingGuideVerificationEnabled).toBeTruthy();
+    expect(store.isThinkingGuideVerificationRunning).toBeFalsy();
+    expect(mockThinkingGuideVerificationManager.prototype.close).toBeCalledTimes(1);
+  });
+
+  it("does not start thinking guide verification twice for the same SFEN", async () => {
+    mockAPI.loadResearchSettings.mockResolvedValue(researchSettings);
+    mockAPI.loadMateSearchSettings.mockResolvedValue(mateSearchSettings);
+    const store = createStore();
+    const verification: CandidateVerificationResultSet = {
+      sfen: store.record.position.sfen,
+      initialMultiPV: [],
+      candidates: [],
+    };
+    mockThinkingGuideVerificationManager.prototype.start.mockResolvedValue(verification);
+    const initialMultiPV = [
+      { position: store.record.position.sfen, multiPV: 1, score: 120, usiPV: ["7g7f"] },
+    ];
+
+    store.startThinkingGuideVerification(initialMultiPV);
+    await new Promise((resolve) => setTimeout(resolve));
+    store.startThinkingGuideVerification(initialMultiPV);
+
+    expect(mockThinkingGuideVerificationManager.prototype.start).toBeCalledTimes(1);
+  });
+
+  it("stores thinking guide verification only for the target SFEN", async () => {
+    mockAPI.loadResearchSettings.mockResolvedValue(researchSettings);
+    mockAPI.loadMateSearchSettings.mockResolvedValue(mateSearchSettings);
+    const store = createStore();
+    const initialSfen = store.record.position.sfen;
+    const verification: CandidateVerificationResultSet = {
+      sfen: initialSfen,
+      initialMultiPV: [],
+      candidates: [],
+    };
+    let resolveVerification: (verification: CandidateVerificationResultSet) => void = () => {};
+    mockThinkingGuideVerificationManager.prototype.start.mockReturnValue(
+      new Promise((resolve) => {
+        resolveVerification = resolve;
+      }),
+    );
+
+    store.startThinkingGuideVerification([
+      { position: initialSfen, multiPV: 1, score: 120, usiPV: ["7g7f"] },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve));
+    store.doMove(store.record.position.createMoveByUSI("7g7f") as Move);
+    resolveVerification(verification);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(
+      (store.record.current.customData as RecordCustomData | undefined)?.thinkingGuideVerification,
+    ).toBeUndefined();
   });
 
   it("doMove", () => {

@@ -11,6 +11,9 @@ import {
   reverseColor,
   unpromotedPieceType,
 } from "tsshogi";
+import type { ThinkingGuideEngineLine } from "@/renderer/helpers/thinking_guide_candidates";
+
+export * from "@/renderer/helpers/thinking_guide_candidates";
 
 export enum ThinkingGuidePhase {
   OPENING = "opening",
@@ -47,6 +50,8 @@ export enum ThinkingGuideAdviceConfidence {
   LIKELY = "likely",
   TENTATIVE = "tentative",
 }
+
+export type ThinkingGuidePerspective = "black" | "white" | "sideToMove";
 
 export type ThinkingGuideSideStatus =
   | "very-good"
@@ -111,21 +116,9 @@ export type ThinkingGuideData = {
   advice: ThinkingGuideAdvice;
 };
 
-export type ThinkingGuideEngineLine = {
-  sourceLabel?: string;
-  depth?: number;
-  nodes?: number;
-  score?: number;
-  scoreMate?: number;
-  noMate?: boolean;
-  lowerBound?: boolean;
-  upperBound?: boolean;
-  pv?: Move[];
-  usiPV?: string[];
-};
-
 export type ThinkingGuideContext = {
   engineLines?: ThinkingGuideEngineLine[];
+  perspectiveColor?: Color;
 };
 
 type FactorAnalysis = {
@@ -307,7 +300,7 @@ export class ThinkingGuideAnalyzer {
     this.legalMoveCache.clear();
     this.mateInOneCache.clear();
     const position = record.position;
-    const color = position.color;
+    const color = context.perspectiveColor ?? position.color;
     const phaseScores = this.detectPhaseScores(record);
     const phase = this.phaseFromScores(phaseScores);
     const analyses = this.analyzeFactors(position, color, context);
@@ -496,9 +489,7 @@ export class ThinkingGuideAnalyzer {
       activity,
       safety,
       speed,
-      materialInfo,
       activityInfo,
-      ownSafety,
       speedInfo,
       ownImmediateDanger,
       ownThin,
@@ -2162,7 +2153,7 @@ export class ThinkingGuideAnalyzer {
       opponentDropCheckCandidates: this.countHandDropCheckCandidates(position, opponent),
       ownDropThreatmateCandidates: this.countHandDropThreatmateCandidates(position, color),
       opponentDropThreatmateCandidates: this.countHandDropThreatmateCandidates(position, opponent),
-      engine: this.engineSpeedInfo(position, context),
+      engine: color === position.color ? this.engineSpeedInfo(position, context) : undefined,
     };
   }
 

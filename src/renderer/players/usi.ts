@@ -53,6 +53,11 @@ export class USIPlayer implements Player {
     private engine: USIEngine,
     private launchOptions?: USIEngineLaunchOptions,
     private onSearchInfo?: (info: SearchInfo) => void,
+    private onRawUSIInfo?: (
+      position: ImmutablePosition,
+      name: string,
+      info: USIInfoCommand,
+    ) => void,
   ) {}
 
   get name(): string {
@@ -350,6 +355,7 @@ export class USIPlayer implements Player {
       return;
     }
     onUpdateUSIInfo(this.sessionID, this.position, this.name, infoCommand, this.ponderMove);
+    this.onRawUSIInfo?.(this.position, this.name, infoCommand);
     if (infoCommand.multipv && infoCommand.multipv !== 1) {
       return;
     }

@@ -392,6 +392,49 @@ export const vi: Texts = {
   thinkingGuideAdviceReasons: "理由", // TODO: Translate
   thinkingGuideAdviceNextFocus: "次に見る場所", // TODO: Translate
   thinkingGuideAdviceCautions: "注意", // TODO: Translate
+  thinkingGuideCandidateComparison: "候補手比較", // TODO: Translate
+  thinkingGuideCandidateCategories: {
+    recommended: "推薦", // TODO: Translate
+    caution: "注意", // TODO: Translate
+  },
+  thinkingGuideCandidateReasons: {
+    mate: "詰みが示されている候補です。", // TODO: Translate
+    best: "エンジン評価が最上位の候補です。", // TODO: Translate
+    close: "最上位候補との差が小さいため、推薦候補として扱います。", // TODO: Translate
+    caution: "最上位候補から評価値が少し離れるため、成立条件を確認したい候補です。", // TODO: Translate
+    verifiedScoreDrop: "候補後の再探索で評価が大きく落ちるため、推薦から外します。", // TODO: Translate
+    verifiedMateDanger: "候補後に相手の詰みが見つかったため、悪手候補として分離します。", // TODO: Translate
+  },
+  thinkingGuideCandidateScoreDiff: "評価差", // TODO: Translate
+  thinkingGuideCandidateTopScore: "最上位", // TODO: Translate
+  thinkingGuideCandidateScoreDiffValue: (scoreDiff: number) => `${Math.round(scoreDiff)}cp差`, // TODO: Translate
+  thinkingGuideCandidateMateScore: (ply: number) => `${ply}手詰み`, // TODO: Translate
+  thinkingGuideCandidateMatedScore: (ply: number) => `${ply}手詰まされ`, // TODO: Translate
+  thinkingGuideCandidatePV: "読み筋", // TODO: Translate
+  thinkingGuideCandidateTesuji: "手筋", // TODO: Translate
+  thinkingGuideTesujiLabels: {
+    "pawn-tesuji": "歩の手筋", // TODO: Translate
+    "early-king-escape": "早逃げ", // TODO: Translate
+    "escape-route": "逃げ道確保", // TODO: Translate
+    "threat-neutralization": "狙い消し", // TODO: Translate
+  },
+  thinkingGuideCandidateVerification: "検証", // TODO: Translate
+  thinkingGuideCandidateVerificationStatuses: {
+    unverified: "未検証", // TODO: Translate
+    verified: "検証済み", // TODO: Translate
+    partial: "一部検証", // TODO: Translate
+    failed: "検証失敗", // TODO: Translate
+  },
+  thinkingGuideCandidateVerificationScore: (score: number) => `候補後評価 ${score}`, // TODO: Translate
+  thinkingGuideCandidateVerificationMultiPV: (count: number) => `相手応手 ${count}本`, // TODO: Translate
+  thinkingGuideCandidateVerificationMated: (ply?: number) =>
+    ply === undefined ? "候補後に詰みあり" : `候補後${ply}手詰み`, // TODO: Translate
+  thinkingGuidePerspective: "表示対象", // TODO: Translate
+  thinkingGuidePerspectiveBlack: "先手", // TODO: Translate
+  thinkingGuidePerspectiveWhite: "後手", // TODO: Translate
+  thinkingGuidePerspectiveSideToMove: "手番側", // TODO: Translate
+  startThinkingGuideVerification: "候補継続検証開始", // TODO: Translate
+  stopThinkingGuideVerification: "候補継続検証停止", // TODO: Translate
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) =>
     `現在は「${phase}」です。この段階では「${primaryFactor}」を最優先に確認します。\n\n判定は「${primaryValue}」です。良い要素は維持し、悪い要素があれば無理に攻め急がず、まずその弱点を補う方針で局面を整理しましょう。`, // TODO: Translate
   thinkingGuideSample: {

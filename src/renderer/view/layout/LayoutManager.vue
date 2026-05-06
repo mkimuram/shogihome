@@ -94,6 +94,7 @@
             <option value="ControlGroup2">{{ t.controlGroup }}2</option>
             <option value="SimpleBoard">{{ t.bookStyleDiagram }}</option>
             <option value="ElapsedTimeChart">{{ t.elapsedTimeChart }}</option>
+            <option value="ThinkingGuide">{{ t.thinkingGuide }}</option>
           </select>
           <button class="thin" @click="insertCustomProfileComponent">{{ t.insert }}</button>
         </div>
@@ -110,6 +111,7 @@
             <span v-if="component.type === 'ControlGroup2'">{{ t.controlGroup }}2</span>
             <span v-if="component.type === 'SimpleBoard'">{{ t.bookStyleDiagram }}</span>
             <span v-if="component.type === 'ElapsedTimeChart'">{{ t.elapsedTimeChart }}</span>
+            <span v-if="component.type === 'ThinkingGuide'">{{ t.thinkingGuide }}</span>
           </div>
           <div>
             <span class="property">
@@ -661,6 +663,15 @@ const insertCustomProfileComponent = () => {
         top: 0,
         width: 600,
         height: 200,
+      });
+      break;
+    case "ThinkingGuide":
+      components.unshift({
+        type,
+        left: 0,
+        top: 0,
+        width: 420,
+        height: 600,
       });
       break;
   }

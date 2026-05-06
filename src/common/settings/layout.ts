@@ -93,6 +93,10 @@ type ElapsedTimeChart = {
   showLegend?: boolean;
 };
 
+type ThinkingGuide = {
+  type: "ThinkingGuide";
+};
+
 export type UIComponent = UIComponentCommon &
   (
     | Board
@@ -106,6 +110,7 @@ export type UIComponent = UIComponentCommon &
     | ControlGroup2
     | SimpleBoard
     | ElapsedTimeChart
+    | ThinkingGuide
   );
 
 export enum DialogPosition {

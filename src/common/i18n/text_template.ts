@@ -371,6 +371,48 @@ export type Texts = {
   thinkingGuideAdviceReasons: string;
   thinkingGuideAdviceNextFocus: string;
   thinkingGuideAdviceCautions: string;
+  thinkingGuideCandidateComparison: string;
+  thinkingGuideCandidateCategories: {
+    recommended: string;
+    caution: string;
+  };
+  thinkingGuideCandidateReasons: {
+    mate: string;
+    best: string;
+    close: string;
+    caution: string;
+    verifiedScoreDrop: string;
+    verifiedMateDanger: string;
+  };
+  thinkingGuideCandidateScoreDiff: string;
+  thinkingGuideCandidateTopScore: string;
+  thinkingGuideCandidateScoreDiffValue: (scoreDiff: number) => string;
+  thinkingGuideCandidateMateScore: (ply: number) => string;
+  thinkingGuideCandidateMatedScore: (ply: number) => string;
+  thinkingGuideCandidatePV: string;
+  thinkingGuideCandidateTesuji: string;
+  thinkingGuideTesujiLabels: {
+    "pawn-tesuji": string;
+    "early-king-escape": string;
+    "escape-route": string;
+    "threat-neutralization": string;
+  };
+  thinkingGuideCandidateVerification: string;
+  thinkingGuideCandidateVerificationStatuses: {
+    unverified: string;
+    verified: string;
+    partial: string;
+    failed: string;
+  };
+  thinkingGuideCandidateVerificationScore: (score: number) => string;
+  thinkingGuideCandidateVerificationMultiPV: (count: number) => string;
+  thinkingGuideCandidateVerificationMated: (ply?: number) => string;
+  thinkingGuidePerspective: string;
+  thinkingGuidePerspectiveBlack: string;
+  thinkingGuidePerspectiveWhite: string;
+  thinkingGuidePerspectiveSideToMove: string;
+  startThinkingGuideVerification: string;
+  stopThinkingGuideVerification: string;
   thinkingGuideAdvice: (phase: string, primaryFactor: string, primaryValue: string) => string;
   thinkingGuideSample: {
     phaseName: string;
